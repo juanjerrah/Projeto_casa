@@ -6,6 +6,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { AppProvider, useApp } from './src/context/AppContext';
 import { colors } from './src/components/theme';
+import DashboardScreen from './src/screens/DashboardScreen';
 import ParcelasEntradaScreen from './src/screens/ParcelasEntradaScreen';
 import FinanciamentoScreen from './src/screens/FinanciamentoScreen';
 import EnxovalScreen from './src/screens/EnxovalScreen';
@@ -36,6 +37,15 @@ function TabsNavigator() {
         tabBarLabelStyle: { fontSize: 11, fontWeight: '600' },
       }}
     >
+      <Tab.Screen
+        name="Dashboard"
+        component={DashboardScreen}
+        options={{
+          title: 'Início',
+          headerTitle: 'Minha Casa',
+          tabBarIcon: ({ color, size }) => <Text style={{ fontSize: size, color }}>📊</Text>,
+        }}
+      />
       <Tab.Screen
         name="Entrada"
         component={ParcelasEntradaScreen}
