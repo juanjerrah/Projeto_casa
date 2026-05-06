@@ -11,9 +11,23 @@ import { FormField, Input, ToggleSwitch } from '../components/FormField';
 import ModalForm from '../components/ModalForm';
 import SummaryCard from '../components/SummaryCard';
 import { colors, radius, spacing } from '../components/theme';
-import { uid, useApp } from '../context/AppContext';
+import { useApp } from '../context/AppContext';
+import { ParcelaFinanciamento } from '../types';
+import { uid } from '../utils/uid';
 
-const EMPTY_FORM = {
+interface FormState {
+  numero: string;
+  valor: string;
+  amortizacao: string;
+  juros: string;
+  saldoDevedor: string;
+  vencimento: string;
+  pago: boolean;
+  dataPagamento: string;
+  observacao: string;
+}
+
+const EMPTY_FORM: FormState = {
   numero: '',
   valor: '',
   amortizacao: '',
@@ -25,24 +39,26 @@ const EMPTY_FORM = {
   observacao: '',
 };
 
-function fmt(value) {
-  return Number(value || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+function fmt(value: number): string {
+  return value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+}
+
+function parseNum(s: string): number {
+  return parseFloat(s.replace(',', '.')) || 0;
 }
 
 export default function FinanciamentoScreen() {
-  const { state, dispatch } = useApp();
+  const { state, addParcelaFinanciamento, updateParcelaFinanciamento, deleteParcelaFinanciamento } = useApp();
   const [modalVisible, setModalVisible] = useState(false);
-  const [editing, setEditing] = useState(null);
-  const [form, setForm] = useState(EMPTY_FORM);
+  const [editing, setEditing] = useState<ParcelaFinanciamento | null>(null);
+  const [form, setForm] = useState<FormState>(EMPTY_FORM);
 
-  const parcelas = [...state.financiamento].sort((a, b) => a.numero - b.numero);
-
-  const total = parcelas.reduce((sum, p) => sum + Number(p.valor || 0), 0);
+  const parcelas = state.financiamento;
   const pagas = parcelas.filter(p => p.pago);
-  const totalPago = pagas.reduce((sum, p) => sum + Number(p.valor || 0), 0);
+  const totalPago = pagas.reduce((sum, p) => sum + p.valor, 0);
   const pendentes = parcelas.filter(p => !p.pago);
-  const proximaParcela = pendentes.length > 0 ? pendentes[0] : null;
-  const saldoAtual = proximaParcela ? Number(proximaParcela.saldoDevedor || 0) : 0;
+  const proximaParcela = pendentes[0] ?? null;
+  const saldoAtual = proximaParcela?.saldoDevedor ?? 0;
 
   function openNew() {
     setEditing(null);
@@ -50,70 +66,65 @@ export default function FinanciamentoScreen() {
     setModalVisible(true);
   }
 
-  function openEdit(parcela) {
-    setEditing(parcela);
+  function openEdit(p: ParcelaFinanciamento) {
+    setEditing(p);
     setForm({
-      numero: String(parcela.numero),
-      valor: String(parcela.valor),
-      amortizacao: String(parcela.amortizacao || ''),
-      juros: String(parcela.juros || ''),
-      saldoDevedor: String(parcela.saldoDevedor || ''),
-      vencimento: parcela.vencimento,
-      pago: parcela.pago,
-      dataPagamento: parcela.dataPagamento || '',
-      observacao: parcela.observacao || '',
+      numero: String(p.numero),
+      valor: String(p.valor),
+      amortizacao: p.amortizacao ? String(p.amortizacao) : '',
+      juros: p.juros ? String(p.juros) : '',
+      saldoDevedor: p.saldoDevedor ? String(p.saldoDevedor) : '',
+      vencimento: p.vencimento,
+      pago: p.pago,
+      dataPagamento: p.dataPagamento,
+      observacao: p.observacao,
     });
     setModalVisible(true);
   }
 
-  function handleSave() {
-    if (!form.valor || isNaN(Number(form.valor.replace(',', '.')))) {
+  async function handleSave() {
+    const valor = parseFloat(form.valor.replace(',', '.'));
+    if (isNaN(valor) || valor <= 0) {
       Alert.alert('Atenção', 'Informe um valor válido.');
       return;
     }
-    const payload = {
-      id: editing ? editing.id : uid(),
+    const payload: ParcelaFinanciamento = {
+      id: editing?.id ?? uid(),
       numero: Number(form.numero) || parcelas.length + 1,
-      valor: Number(form.valor.replace(',', '.')),
-      amortizacao: form.amortizacao ? Number(form.amortizacao.replace(',', '.')) : 0,
-      juros: form.juros ? Number(form.juros.replace(',', '.')) : 0,
-      saldoDevedor: form.saldoDevedor ? Number(form.saldoDevedor.replace(',', '.')) : 0,
+      valor,
+      amortizacao: parseNum(form.amortizacao),
+      juros: parseNum(form.juros),
+      saldoDevedor: parseNum(form.saldoDevedor),
       vencimento: form.vencimento,
       pago: form.pago,
       dataPagamento: form.pago ? form.dataPagamento : '',
       observacao: form.observacao,
     };
-    dispatch({
-      type: editing ? 'UPDATE_PARCELA_FINANCIAMENTO' : 'ADD_PARCELA_FINANCIAMENTO',
-      payload,
-    });
+    if (editing) {
+      await updateParcelaFinanciamento(payload);
+    } else {
+      await addParcelaFinanciamento(payload);
+    }
     setModalVisible(false);
   }
 
-  function handleDelete(id) {
+  function handleDelete(id: string) {
     Alert.alert('Excluir', 'Deseja excluir esta parcela?', [
       { text: 'Cancelar' },
-      {
-        text: 'Excluir',
-        style: 'destructive',
-        onPress: () => dispatch({ type: 'DELETE_PARCELA_FINANCIAMENTO', payload: id }),
-      },
+      { text: 'Excluir', style: 'destructive', onPress: () => deleteParcelaFinanciamento(id) },
     ]);
   }
 
-  function togglePago(parcela) {
-    dispatch({
-      type: 'UPDATE_PARCELA_FINANCIAMENTO',
-      payload: {
-        ...parcela,
-        pago: !parcela.pago,
-        dataPagamento: !parcela.pago ? new Date().toLocaleDateString('pt-BR') : '',
-      },
+  function togglePago(p: ParcelaFinanciamento) {
+    updateParcelaFinanciamento({
+      ...p,
+      pago: !p.pago,
+      dataPagamento: !p.pago ? new Date().toLocaleDateString('pt-BR') : '',
     });
   }
 
-  function set(field) {
-    return value => setForm(f => ({ ...f, [field]: value }));
+  function setField<K extends keyof FormState>(field: K) {
+    return (value: FormState[K]) => setForm(f => ({ ...f, [field]: value }));
   }
 
   return (
@@ -201,29 +212,23 @@ export default function FinanciamentoScreen() {
         onSave={handleSave}
       >
         <FormField label="Nº da Parcela">
-          <Input value={form.numero} onChangeText={set('numero')} keyboardType="numeric" placeholder="Ex: 1" />
+          <Input value={form.numero} onChangeText={setField('numero')} keyboardType="numeric" placeholder="Ex: 1" />
         </FormField>
-
         <FormField label="Valor Total da Parcela (R$)">
-          <Input value={form.valor} onChangeText={set('valor')} keyboardType="decimal-pad" placeholder="Ex: 1200" />
+          <Input value={form.valor} onChangeText={setField('valor')} keyboardType="decimal-pad" placeholder="Ex: 1200" />
         </FormField>
-
         <FormField label="Amortização (R$) — opcional">
-          <Input value={form.amortizacao} onChangeText={set('amortizacao')} keyboardType="decimal-pad" placeholder="Ex: 800" />
+          <Input value={form.amortizacao} onChangeText={setField('amortizacao')} keyboardType="decimal-pad" placeholder="Ex: 800" />
         </FormField>
-
         <FormField label="Juros (R$) — opcional">
-          <Input value={form.juros} onChangeText={set('juros')} keyboardType="decimal-pad" placeholder="Ex: 400" />
+          <Input value={form.juros} onChangeText={setField('juros')} keyboardType="decimal-pad" placeholder="Ex: 400" />
         </FormField>
-
         <FormField label="Saldo Devedor após pagamento (R$) — opcional">
-          <Input value={form.saldoDevedor} onChangeText={set('saldoDevedor')} keyboardType="decimal-pad" placeholder="Ex: 250000" />
+          <Input value={form.saldoDevedor} onChangeText={setField('saldoDevedor')} keyboardType="decimal-pad" placeholder="Ex: 250000" />
         </FormField>
-
         <FormField label="Data de Vencimento">
-          <Input value={form.vencimento} onChangeText={set('vencimento')} placeholder="DD/MM/AAAA" />
+          <Input value={form.vencimento} onChangeText={setField('vencimento')} placeholder="DD/MM/AAAA" />
         </FormField>
-
         <FormField label="Status">
           <ToggleSwitch
             value={form.pago}
@@ -232,15 +237,13 @@ export default function FinanciamentoScreen() {
             labelOff="Pendente"
           />
         </FormField>
-
         {form.pago && (
           <FormField label="Data do Pagamento">
-            <Input value={form.dataPagamento} onChangeText={set('dataPagamento')} placeholder="DD/MM/AAAA" />
+            <Input value={form.dataPagamento} onChangeText={setField('dataPagamento')} placeholder="DD/MM/AAAA" />
           </FormField>
         )}
-
         <FormField label="Observação">
-          <Input value={form.observacao} onChangeText={set('observacao')} placeholder="Opcional" multiline numberOfLines={2} />
+          <Input value={form.observacao} onChangeText={setField('observacao')} placeholder="Opcional" multiline numberOfLines={2} />
         </FormField>
       </ModalForm>
     </View>
@@ -248,38 +251,17 @@ export default function FinanciamentoScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: colors.bg,
-    padding: spacing.md,
-  },
+  container: { flex: 1, backgroundColor: colors.bg, padding: spacing.md },
   proximaCard: {
     backgroundColor: colors.primary,
     borderRadius: radius.md,
     padding: spacing.md,
     marginBottom: spacing.md,
   },
-  proximaLabel: {
-    color: 'rgba(255,255,255,0.8)',
-    fontSize: 12,
-    fontWeight: '600',
-    textTransform: 'uppercase',
-  },
-  proximaValor: {
-    color: '#fff',
-    fontSize: 22,
-    fontWeight: '800',
-    marginTop: 2,
-  },
-  proximaVenc: {
-    color: 'rgba(255,255,255,0.8)',
-    fontSize: 12,
-    marginTop: 2,
-  },
-  list: {
-    gap: spacing.sm,
-    paddingBottom: 80,
-  },
+  proximaLabel: { color: 'rgba(255,255,255,0.8)', fontSize: 12, fontWeight: '600', textTransform: 'uppercase' },
+  proximaValor: { color: '#fff', fontSize: 22, fontWeight: '800', marginTop: 2 },
+  proximaVenc: { color: 'rgba(255,255,255,0.8)', fontSize: 12, marginTop: 2 },
+  list: { gap: spacing.sm, paddingBottom: 80 },
   card: {
     backgroundColor: colors.card,
     borderRadius: radius.md,
@@ -291,90 +273,25 @@ const styles = StyleSheet.create({
     shadowRadius: 4,
     shadowOffset: { width: 0, height: 2 },
   },
-  cardPago: {
-    borderLeftColor: colors.success,
-    opacity: 0.8,
-  },
-  cardBody: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    padding: spacing.md,
-    gap: spacing.md,
-  },
-  cardLeft: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: spacing.md,
-  },
-  badge: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
+  cardPago: { borderLeftColor: colors.success, opacity: 0.8 },
+  cardBody: { flexDirection: 'row', alignItems: 'center', padding: spacing.md, gap: spacing.md },
+  cardLeft: { flex: 1, flexDirection: 'row', alignItems: 'flex-start', gap: spacing.md },
+  badge: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
   badgePago: { backgroundColor: colors.successLight },
   badgePendente: { backgroundColor: colors.primaryLight },
-  badgeText: {
-    fontWeight: '700',
-    fontSize: 11,
-    color: colors.text,
-  },
-  valor: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: colors.text,
-  },
-  detailRow: {
-    flexDirection: 'row',
-    gap: spacing.sm,
-    marginTop: 2,
-  },
-  detail: {
-    fontSize: 11,
-    color: colors.textSecondary,
-  },
-  saldo: {
-    fontSize: 12,
-    color: colors.danger,
-    marginTop: 2,
-    fontWeight: '600',
-  },
-  vencimento: {
-    fontSize: 12,
-    color: colors.textSecondary,
-    marginTop: 2,
-  },
-  dataPago: {
-    fontSize: 12,
-    color: colors.success,
-    marginTop: 1,
-  },
-  cardActions: {
-    alignItems: 'flex-end',
-    gap: spacing.sm,
-  },
-  statusBtn: {
-    paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.xs,
-    borderRadius: radius.sm,
-  },
-  statusBtnText: {
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  statusPago: {
-    color: colors.success,
-  },
-  statusPendente: {
-    color: colors.primary,
-  },
-  deleteBtn: {
-    color: colors.danger,
-    fontSize: 16,
-    fontWeight: '700',
-  },
+  badgeText: { fontWeight: '700', fontSize: 11, color: colors.text },
+  valor: { fontSize: 16, fontWeight: '700', color: colors.text },
+  detailRow: { flexDirection: 'row', gap: spacing.sm, marginTop: 2 },
+  detail: { fontSize: 11, color: colors.textSecondary },
+  saldo: { fontSize: 12, color: colors.danger, marginTop: 2, fontWeight: '600' },
+  vencimento: { fontSize: 12, color: colors.textSecondary, marginTop: 2 },
+  dataPago: { fontSize: 12, color: colors.success, marginTop: 1 },
+  cardActions: { alignItems: 'flex-end', gap: spacing.sm },
+  statusBtn: { paddingHorizontal: spacing.sm, paddingVertical: spacing.xs, borderRadius: radius.sm },
+  statusBtnText: { fontSize: 12, fontWeight: '700' },
+  statusPago: { color: colors.success },
+  statusPendente: { color: colors.primary },
+  deleteBtn: { color: colors.danger, fontSize: 16, fontWeight: '700' },
   fab: {
     position: 'absolute',
     bottom: spacing.xl,
@@ -391,23 +308,8 @@ const styles = StyleSheet.create({
     shadowRadius: 8,
     shadowOffset: { width: 0, height: 4 },
   },
-  fabText: {
-    color: '#fff',
-    fontSize: 28,
-    lineHeight: 32,
-  },
-  empty: {
-    alignItems: 'center',
-    padding: spacing.xl,
-  },
-  emptyText: {
-    fontSize: 16,
-    color: colors.textSecondary,
-    fontWeight: '600',
-  },
-  emptyHint: {
-    fontSize: 13,
-    color: colors.textMuted,
-    marginTop: spacing.xs,
-  },
+  fabText: { color: '#fff', fontSize: 28, lineHeight: 32 },
+  empty: { alignItems: 'center', padding: spacing.xl },
+  emptyText: { fontSize: 16, color: colors.textSecondary, fontWeight: '600' },
+  emptyHint: { fontSize: 13, color: colors.textMuted, marginTop: spacing.xs },
 });

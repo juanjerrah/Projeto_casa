@@ -1,7 +1,7 @@
 import { NavigationContainer } from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { StatusBar } from 'expo-status-bar';
-import { Text } from 'react-native';
+import { ActivityIndicator, Text, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { AppProvider, useApp } from './src/context/AppContext';
@@ -12,32 +12,18 @@ import EnxovalScreen from './src/screens/EnxovalScreen';
 
 const Tab = createBottomTabNavigator();
 
-function BadgeCount({ count }) {
-  if (!count) return null;
-  return (
-    <Text style={{
-      position: 'absolute',
-      top: -4,
-      right: -8,
-      backgroundColor: colors.danger,
-      color: '#fff',
-      fontSize: 9,
-      fontWeight: '800',
-      borderRadius: 8,
-      paddingHorizontal: 4,
-      paddingVertical: 1,
-      minWidth: 16,
-      textAlign: 'center',
-    }}>
-      {count}
-    </Text>
-  );
-}
-
 function TabsNavigator() {
   const { state } = useApp();
   const pendentesEntrada = state.parcelasEntrada.filter(p => !p.pago).length;
   const pendentesFinanc = state.financiamento.filter(p => !p.pago).length;
+
+  if (state.loading) {
+    return (
+      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.bg }}>
+        <ActivityIndicator size="large" color={colors.primary} />
+      </View>
+    );
+  }
 
   return (
     <Tab.Navigator
@@ -56,9 +42,7 @@ function TabsNavigator() {
         options={{
           title: 'Entrada',
           headerTitle: 'Parcelas da Entrada',
-          tabBarIcon: ({ color, size }) => (
-            <Text style={{ fontSize: size, color }}>🏠</Text>
-          ),
+          tabBarIcon: ({ color, size }) => <Text style={{ fontSize: size, color }}>🏠</Text>,
           tabBarBadge: pendentesEntrada > 0 ? pendentesEntrada : undefined,
         }}
       />
@@ -68,9 +52,7 @@ function TabsNavigator() {
         options={{
           title: 'Financiamento',
           headerTitle: 'Financiamento',
-          tabBarIcon: ({ color, size }) => (
-            <Text style={{ fontSize: size, color }}>🏦</Text>
-          ),
+          tabBarIcon: ({ color, size }) => <Text style={{ fontSize: size, color }}>🏦</Text>,
           tabBarBadge: pendentesFinanc > 0 ? pendentesFinanc : undefined,
         }}
       />
@@ -80,9 +62,7 @@ function TabsNavigator() {
         options={{
           title: 'Enxoval',
           headerTitle: 'Enxoval da Casa',
-          tabBarIcon: ({ color, size }) => (
-            <Text style={{ fontSize: size, color }}>🛋️</Text>
-          ),
+          tabBarIcon: ({ color, size }) => <Text style={{ fontSize: size, color }}>🛋️</Text>,
         }}
       />
     </Tab.Navigator>

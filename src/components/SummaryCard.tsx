@@ -2,12 +2,28 @@ import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { colors, radius, spacing } from './theme';
 
-export default function SummaryCard({ items }) {
+interface SummaryItem {
+  label: string;
+  value: string;
+  bgColor?: string;
+  color?: string;
+}
+
+interface Props {
+  items: SummaryItem[];
+}
+
+export default function SummaryCard({ items }: Props) {
   return (
     <View style={styles.row}>
       {items.map((item, i) => (
-        <View key={i} style={[styles.card, { backgroundColor: item.bgColor || colors.primaryLight }]}>
-          <Text style={[styles.value, { color: item.color || colors.primary }]}>{item.value}</Text>
+        <View
+          key={i}
+          style={[styles.card, { backgroundColor: item.bgColor ?? colors.primaryLight }]}
+        >
+          <Text style={[styles.value, { color: item.color ?? colors.primary }]}>
+            {item.value}
+          </Text>
           <Text style={styles.label}>{item.label}</Text>
         </View>
       ))}

@@ -11,25 +11,35 @@ import { FormField, Input } from '../components/FormField';
 import ModalForm from '../components/ModalForm';
 import SummaryCard from '../components/SummaryCard';
 import { colors, radius, spacing } from '../components/theme';
-import { uid, useApp } from '../context/AppContext';
+import { useApp } from '../context/AppContext';
+import { Comodo } from '../types';
+import { uid } from '../utils/uid';
 import ComodoDetailScreen from './ComodoDetailScreen';
 
 const COMODO_ICONS = ['🛋️', '🛏️', '🍳', '🚿', '🖥️', '🧹', '🏡', '🏊'];
 
-function totalComodo(comodo) {
-  return comodo.itens.reduce((sum, i) => sum + Number(i.valorUnitario || 0) * Number(i.quantidade || 1), 0);
+interface FormState {
+  nome: string;
+  icone: string;
 }
 
-function fmt(value) {
-  return Number(value || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+function totalComodo(comodo: Comodo): number {
+  return comodo.itens.reduce(
+    (sum, i) => sum + i.valorUnitario * i.quantidade,
+    0,
+  );
+}
+
+function fmt(value: number): string {
+  return value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 }
 
 export default function EnxovalScreen() {
-  const { state, dispatch } = useApp();
+  const { state, addComodo, updateComodo, deleteComodo } = useApp();
   const [modalVisible, setModalVisible] = useState(false);
-  const [editing, setEditing] = useState(null);
-  const [form, setForm] = useState({ nome: '', icone: '🛋️' });
-  const [selectedComodo, setSelectedComodo] = useState(null);
+  const [editing, setEditing] = useState<Omit<Comodo, 'itens'> | null>(null);
+  const [form, setForm] = useState<FormState>({ nome: '', icone: '🛋️' });
+  const [selectedComodoId, setSelectedComodoId] = useState<string | null>(null);
 
   const comodos = state.comodos;
   const totalGeral = comodos.reduce((sum, c) => sum + totalComodo(c), 0);
@@ -41,45 +51,47 @@ export default function EnxovalScreen() {
     setModalVisible(true);
   }
 
-  function openEdit(comodo) {
-    setEditing(comodo);
-    setForm({ nome: comodo.nome, icone: comodo.icone || '🛋️' });
+  function openEdit(comodo: Comodo) {
+    setEditing({ id: comodo.id, nome: comodo.nome, icone: comodo.icone });
+    setForm({ nome: comodo.nome, icone: comodo.icone });
     setModalVisible(true);
   }
 
-  function handleSave() {
+  async function handleSave() {
     if (!form.nome.trim()) {
       Alert.alert('Atenção', 'Informe o nome do cômodo.');
       return;
     }
-    const payload = {
-      id: editing ? editing.id : uid(),
-      nome: form.nome.trim(),
-      icone: form.icone,
-      itens: editing ? editing.itens : [],
-    };
-    dispatch({ type: editing ? 'UPDATE_COMODO' : 'ADD_COMODO', payload });
+    const payload = { id: editing?.id ?? uid(), nome: form.nome.trim(), icone: form.icone };
+    if (editing) {
+      await updateComodo(payload);
+    } else {
+      await addComodo(payload);
+    }
     setModalVisible(false);
   }
 
-  function handleDelete(id) {
+  function handleDelete(id: string) {
     Alert.alert('Excluir', 'Excluir cômodo e todos os seus itens?', [
       { text: 'Cancelar' },
-      { text: 'Excluir', style: 'destructive', onPress: () => dispatch({ type: 'DELETE_COMODO', payload: id }) },
+      { text: 'Excluir', style: 'destructive', onPress: () => deleteComodo(id) },
     ]);
   }
 
-  if (selectedComodo) {
-    const comodo = comodos.find(c => c.id === selectedComodo);
+  if (selectedComodoId) {
+    const comodo = comodos.find(c => c.id === selectedComodoId);
     if (!comodo) {
-      setSelectedComodo(null);
+      setSelectedComodoId(null);
       return null;
     }
     return (
       <ComodoDetailScreen
         comodo={comodo}
-        onBack={() => setSelectedComodo(null)}
-        onEdit={() => openEdit(comodo)}
+        onBack={() => setSelectedComodoId(null)}
+        onEdit={() => {
+          openEdit(comodo);
+          setSelectedComodoId(null);
+        }}
       />
     );
   }
@@ -109,13 +121,15 @@ export default function EnxovalScreen() {
           const total = totalComodo(item);
           const pct = totalGeral > 0 ? (total / totalGeral) * 100 : 0;
           return (
-            <TouchableOpacity style={styles.card} onPress={() => setSelectedComodo(item.id)}>
+            <TouchableOpacity style={styles.card} onPress={() => setSelectedComodoId(item.id)}>
               <View style={styles.cardTop}>
                 <View style={styles.cardLeft}>
-                  <Text style={styles.icon}>{item.icone || '🛋️'}</Text>
+                  <Text style={styles.icon}>{item.icone}</Text>
                   <View>
                     <Text style={styles.nome}>{item.nome}</Text>
-                    <Text style={styles.qtdItens}>{item.itens.length} item{item.itens.length !== 1 ? 's' : ''}</Text>
+                    <Text style={styles.qtdItens}>
+                      {item.itens.length} item{item.itens.length !== 1 ? 's' : ''}
+                    </Text>
                   </View>
                 </View>
                 <View style={styles.cardRight}>
@@ -156,7 +170,6 @@ export default function EnxovalScreen() {
             placeholder="Ex: Sala de Estar, Quarto, Cozinha..."
           />
         </FormField>
-
         <FormField label="Ícone">
           <View style={styles.iconeRow}>
             {COMODO_ICONS.map(ic => (
@@ -176,15 +189,8 @@ export default function EnxovalScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: colors.bg,
-    padding: spacing.md,
-  },
-  list: {
-    gap: spacing.sm,
-    paddingBottom: 80,
-  },
+  container: { flex: 1, backgroundColor: colors.bg, padding: spacing.md },
+  list: { gap: spacing.sm, paddingBottom: 80 },
   card: {
     backgroundColor: colors.card,
     borderRadius: radius.md,
@@ -195,73 +201,20 @@ const styles = StyleSheet.create({
     shadowRadius: 4,
     shadowOffset: { width: 0, height: 2 },
   },
-  cardTop: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: spacing.sm,
-  },
-  cardLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    flex: 1,
-  },
-  icon: {
-    fontSize: 28,
-  },
-  nome: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: colors.text,
-  },
-  qtdItens: {
-    fontSize: 12,
-    color: colors.textSecondary,
-    marginTop: 1,
-  },
-  cardRight: {
-    alignItems: 'flex-end',
-  },
-  totalComodo: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: colors.purple,
-  },
-  pct: {
-    fontSize: 11,
-    color: colors.textMuted,
-    marginTop: 1,
-  },
-  barBg: {
-    height: 4,
-    backgroundColor: colors.border,
-    borderRadius: 2,
-    marginBottom: spacing.sm,
-  },
-  barFill: {
-    height: 4,
-    backgroundColor: colors.purple,
-    borderRadius: 2,
-  },
-  cardActions: {
-    flexDirection: 'row',
-    justifyContent: 'flex-end',
-    gap: spacing.md,
-  },
-  actionBtn: {
-    paddingVertical: spacing.xs,
-  },
-  actionEdit: {
-    color: colors.primary,
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  actionDelete: {
-    color: colors.danger,
-    fontSize: 13,
-    fontWeight: '600',
-  },
+  cardTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: spacing.sm },
+  cardLeft: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, flex: 1 },
+  icon: { fontSize: 28 },
+  nome: { fontSize: 16, fontWeight: '700', color: colors.text },
+  qtdItens: { fontSize: 12, color: colors.textSecondary, marginTop: 1 },
+  cardRight: { alignItems: 'flex-end' },
+  totalComodo: { fontSize: 16, fontWeight: '700', color: colors.purple },
+  pct: { fontSize: 11, color: colors.textMuted, marginTop: 1 },
+  barBg: { height: 4, backgroundColor: colors.border, borderRadius: 2, marginBottom: spacing.sm },
+  barFill: { height: 4, backgroundColor: colors.purple, borderRadius: 2 },
+  cardActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: spacing.md },
+  actionBtn: { paddingVertical: spacing.xs },
+  actionEdit: { color: colors.primary, fontSize: 13, fontWeight: '600' },
+  actionDelete: { color: colors.danger, fontSize: 13, fontWeight: '600' },
   fab: {
     position: 'absolute',
     bottom: spacing.xl,
@@ -278,35 +231,12 @@ const styles = StyleSheet.create({
     shadowRadius: 8,
     shadowOffset: { width: 0, height: 4 },
   },
-  fabText: {
-    color: '#fff',
-    fontSize: 28,
-    lineHeight: 32,
-  },
-  empty: {
-    alignItems: 'center',
-    padding: spacing.xl,
-  },
-  emptyIcon: {
-    fontSize: 48,
-    marginBottom: spacing.md,
-  },
-  emptyText: {
-    fontSize: 16,
-    color: colors.textSecondary,
-    fontWeight: '600',
-  },
-  emptyHint: {
-    fontSize: 13,
-    color: colors.textMuted,
-    marginTop: spacing.xs,
-    textAlign: 'center',
-  },
-  iconeRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: spacing.sm,
-  },
+  fabText: { color: '#fff', fontSize: 28, lineHeight: 32 },
+  empty: { alignItems: 'center', padding: spacing.xl },
+  emptyIcon: { fontSize: 48, marginBottom: spacing.md },
+  emptyText: { fontSize: 16, color: colors.textSecondary, fontWeight: '600' },
+  emptyHint: { fontSize: 13, color: colors.textMuted, marginTop: spacing.xs, textAlign: 'center' },
+  iconeRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   iconeBtn: {
     width: 48,
     height: 48,
@@ -317,11 +247,6 @@ const styles = StyleSheet.create({
     borderWidth: 2,
     borderColor: colors.border,
   },
-  iconeBtnSelected: {
-    borderColor: colors.purple,
-    backgroundColor: colors.purpleLight,
-  },
-  iconeEmoji: {
-    fontSize: 24,
-  },
+  iconeBtnSelected: { borderColor: colors.purple, backgroundColor: colors.purpleLight },
+  iconeEmoji: { fontSize: 24 },
 });

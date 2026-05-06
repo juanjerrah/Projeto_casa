@@ -11,7 +11,23 @@ import {
 } from 'react-native';
 import { colors, radius, spacing } from './theme';
 
-export default function ModalForm({ visible, title, onClose, onSave, children, saveLabel = 'Salvar' }) {
+interface Props {
+  visible: boolean;
+  title: string;
+  onClose: () => void;
+  onSave: () => void;
+  saveLabel?: string;
+  children: React.ReactNode;
+}
+
+export default function ModalForm({
+  visible,
+  title,
+  onClose,
+  onSave,
+  saveLabel = 'Salvar',
+  children,
+}: Props) {
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
       <View style={styles.overlay}>

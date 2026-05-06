@@ -1,28 +1,54 @@
 import React from 'react';
-import { StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import {
+  StyleSheet,
+  Text,
+  TextInput,
+  TextInputProps,
+  TouchableOpacity,
+  View,
+} from 'react-native';
 import { colors, radius, spacing } from './theme';
 
-export function FormField({ label, error, children }) {
+interface FormFieldProps {
+  label?: string;
+  error?: string;
+  children: React.ReactNode;
+}
+
+export function FormField({ label, error, children }: FormFieldProps) {
   return (
     <View style={styles.field}>
-      {label && <Text style={styles.label}>{label}</Text>}
+      {label ? <Text style={styles.label}>{label}</Text> : null}
       {children}
-      {error && <Text style={styles.error}>{error}</Text>}
+      {error ? <Text style={styles.error}>{error}</Text> : null}
     </View>
   );
 }
 
-export function Input({ style, ...props }) {
-  return <TextInput style={[styles.input, style]} placeholderTextColor={colors.textMuted} {...props} />;
+export function Input(props: TextInputProps) {
+  return (
+    <TextInput
+      style={[styles.input, props.multiline && styles.inputMultiline]}
+      placeholderTextColor={colors.textMuted}
+      {...props}
+    />
+  );
 }
 
-export function ToggleSwitch({ value, onToggle, labelOn, labelOff }) {
+interface ToggleSwitchProps {
+  value: boolean;
+  onToggle: () => void;
+  labelOn: string;
+  labelOff: string;
+}
+
+export function ToggleSwitch({ value, onToggle, labelOn, labelOff }: ToggleSwitchProps) {
   return (
     <TouchableOpacity
       style={[styles.toggle, value ? styles.toggleOn : styles.toggleOff]}
       onPress={onToggle}
     >
-      <View style={[styles.thumb, value ? styles.thumbOn : styles.thumbOff]} />
+      <View style={styles.thumb} />
       <Text style={[styles.toggleLabel, { color: value ? colors.card : colors.textSecondary }]}>
         {value ? labelOn : labelOff}
       </Text>
@@ -51,6 +77,10 @@ const styles = StyleSheet.create({
     color: colors.text,
     backgroundColor: colors.bg,
   },
+  inputMultiline: {
+    minHeight: 72,
+    textAlignVertical: 'top',
+  },
   error: {
     color: colors.danger,
     fontSize: 12,
@@ -76,8 +106,6 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     backgroundColor: colors.card,
   },
-  thumbOn: {},
-  thumbOff: {},
   toggleLabel: {
     fontWeight: '600',
     fontSize: 14,

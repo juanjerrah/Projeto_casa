@@ -10,17 +10,19 @@ import {
 import { FormField, Input } from '../components/FormField';
 import ModalForm from '../components/ModalForm';
 import { colors, radius, spacing } from '../components/theme';
-import { uid, useApp } from '../context/AppContext';
+import { useApp } from '../context/AppContext';
+import { Comodo, ItemEnxoval } from '../types';
+import { uid } from '../utils/uid';
 
-function fmt(value) {
-  return Number(value || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+interface FormState {
+  descricao: string;
+  valorUnitario: string;
+  quantidade: string;
+  observacao: string;
+  comprado: boolean;
 }
 
-function itemTotal(item) {
-  return Number(item.valorUnitario || 0) * Number(item.quantidade || 1);
-}
-
-const EMPTY_FORM = {
+const EMPTY_FORM: FormState = {
   descricao: '',
   valorUnitario: '',
   quantidade: '1',
@@ -28,11 +30,25 @@ const EMPTY_FORM = {
   comprado: false,
 };
 
-export default function ComodoDetailScreen({ comodo, onBack, onEdit }) {
-  const { dispatch } = useApp();
+function fmt(value: number): string {
+  return value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+}
+
+function itemTotal(item: ItemEnxoval): number {
+  return item.valorUnitario * item.quantidade;
+}
+
+interface Props {
+  comodo: Comodo;
+  onBack: () => void;
+  onEdit: () => void;
+}
+
+export default function ComodoDetailScreen({ comodo, onBack, onEdit }: Props) {
+  const { addItem, updateItem, deleteItem } = useApp();
   const [modalVisible, setModalVisible] = useState(false);
-  const [editing, setEditing] = useState(null);
-  const [form, setForm] = useState(EMPTY_FORM);
+  const [editing, setEditing] = useState<ItemEnxoval | null>(null);
+  const [form, setForm] = useState<FormState>(EMPTY_FORM);
 
   const itens = comodo.itens;
   const totalComodo = itens.reduce((sum, i) => sum + itemTotal(i), 0);
@@ -45,74 +61,74 @@ export default function ComodoDetailScreen({ comodo, onBack, onEdit }) {
     setModalVisible(true);
   }
 
-  function openEdit(item) {
+  function openEdit(item: ItemEnxoval) {
     setEditing(item);
     setForm({
       descricao: item.descricao,
       valorUnitario: String(item.valorUnitario),
       quantidade: String(item.quantidade),
-      observacao: item.observacao || '',
-      comprado: item.comprado || false,
+      observacao: item.observacao,
+      comprado: item.comprado,
     });
     setModalVisible(true);
   }
 
-  function handleSave() {
+  async function handleSave() {
     if (!form.descricao.trim()) {
       Alert.alert('Atenção', 'Informe a descrição do item.');
       return;
     }
-    if (!form.valorUnitario || isNaN(Number(form.valorUnitario.replace(',', '.')))) {
+    const valorUnitario = parseFloat(form.valorUnitario.replace(',', '.'));
+    if (isNaN(valorUnitario) || valorUnitario < 0) {
       Alert.alert('Atenção', 'Informe um valor unitário válido.');
       return;
     }
-    const qty = Number(form.quantidade) || 1;
-    const item = {
-      id: editing ? editing.id : uid(),
+    const item: ItemEnxoval = {
+      id: editing?.id ?? uid(),
+      comodoId: comodo.id,
       descricao: form.descricao.trim(),
-      valorUnitario: Number(form.valorUnitario.replace(',', '.')),
-      quantidade: qty,
+      valorUnitario,
+      quantidade: Math.max(1, parseInt(form.quantidade, 10) || 1),
       observacao: form.observacao,
       comprado: form.comprado,
     };
-    dispatch({
-      type: editing ? 'UPDATE_ITEM_COMODO' : 'ADD_ITEM_COMODO',
-      payload: { comodoId: comodo.id, item },
-    });
+    if (editing) {
+      await updateItem(item);
+    } else {
+      await addItem(item);
+    }
     setModalVisible(false);
   }
 
-  function handleDelete(itemId) {
+  function handleDelete(itemId: string) {
     Alert.alert('Excluir', 'Deseja excluir este item?', [
       { text: 'Cancelar' },
-      {
-        text: 'Excluir',
-        style: 'destructive',
-        onPress: () => dispatch({ type: 'DELETE_ITEM_COMODO', payload: { comodoId: comodo.id, itemId } }),
-      },
+      { text: 'Excluir', style: 'destructive', onPress: () => deleteItem(itemId) },
     ]);
   }
 
-  function toggleComprado(item) {
-    dispatch({
-      type: 'UPDATE_ITEM_COMODO',
-      payload: { comodoId: comodo.id, item: { ...item, comprado: !item.comprado } },
-    });
+  function toggleComprado(item: ItemEnxoval) {
+    updateItem({ ...item, comprado: !item.comprado });
   }
 
-  function set(field) {
-    return value => setForm(f => ({ ...f, [field]: value }));
+  function setField<K extends keyof FormState>(field: K) {
+    return (value: FormState[K]) => setForm(f => ({ ...f, [field]: value }));
   }
+
+  const previewTotal =
+    form.valorUnitario && form.quantidade
+      ? (parseFloat(form.valorUnitario.replace(',', '.')) || 0) *
+        (parseInt(form.quantidade, 10) || 1)
+      : null;
 
   return (
     <View style={styles.container}>
-      {/* Header */}
       <View style={styles.header}>
         <TouchableOpacity onPress={onBack} style={styles.backBtn}>
           <Text style={styles.backText}>← Voltar</Text>
         </TouchableOpacity>
         <View style={styles.headerCenter}>
-          <Text style={styles.headerIcon}>{comodo.icone || '🛋️'}</Text>
+          <Text style={styles.headerIcon}>{comodo.icone}</Text>
           <Text style={styles.headerTitle}>{comodo.nome}</Text>
         </View>
         <TouchableOpacity onPress={onEdit} style={styles.editBtn}>
@@ -120,7 +136,6 @@ export default function ComodoDetailScreen({ comodo, onBack, onEdit }) {
         </TouchableOpacity>
       </View>
 
-      {/* Totais do cômodo */}
       <View style={styles.totaisRow}>
         <View style={[styles.totaisCard, { backgroundColor: colors.purpleLight }]}>
           <Text style={[styles.totaisValor, { color: colors.purple }]}>{fmt(totalComodo)}</Text>
@@ -163,7 +178,7 @@ export default function ComodoDetailScreen({ comodo, onBack, onEdit }) {
                   <Text style={styles.detail}>
                     {fmt(item.valorUnitario)} × {item.quantidade}
                   </Text>
-                  <Text style={styles.itemTotal}> = {fmt(itemTotal(item))}</Text>
+                  <Text style={styles.itemTotalText}> = {fmt(itemTotal(item))}</Text>
                 </View>
                 {item.observacao ? <Text style={styles.obs}>{item.observacao}</Text> : null}
               </View>
@@ -188,48 +203,41 @@ export default function ComodoDetailScreen({ comodo, onBack, onEdit }) {
         <FormField label="Descrição">
           <Input
             value={form.descricao}
-            onChangeText={set('descricao')}
+            onChangeText={setField('descricao')}
             placeholder="Ex: Sofá 3 lugares, Cama box..."
           />
         </FormField>
-
         <FormField label="Valor Unitário (R$)">
           <Input
             value={form.valorUnitario}
-            onChangeText={set('valorUnitario')}
+            onChangeText={setField('valorUnitario')}
             keyboardType="decimal-pad"
             placeholder="Ex: 1500"
           />
         </FormField>
-
         <FormField label="Quantidade">
           <Input
             value={form.quantidade}
-            onChangeText={set('quantidade')}
+            onChangeText={setField('quantidade')}
             keyboardType="numeric"
             placeholder="Ex: 2"
           />
         </FormField>
-
-        {form.valorUnitario && form.quantidade ? (
+        {previewTotal !== null && previewTotal > 0 && (
           <View style={styles.previewTotal}>
             <Text style={styles.previewLabel}>Total do item:</Text>
-            <Text style={styles.previewValor}>
-              {fmt(Number(form.valorUnitario.replace(',', '.') || 0) * Number(form.quantidade || 1))}
-            </Text>
+            <Text style={styles.previewValor}>{fmt(previewTotal)}</Text>
           </View>
-        ) : null}
-
+        )}
         <FormField label="Observação">
           <Input
             value={form.observacao}
-            onChangeText={set('observacao')}
+            onChangeText={setField('observacao')}
             placeholder="Cor, modelo, loja... (opcional)"
             multiline
             numberOfLines={2}
           />
         </FormField>
-
         <FormField label="Status">
           <TouchableOpacity
             style={[styles.compradoBtn, form.comprado && styles.compradoBtnOn]}
@@ -246,10 +254,7 @@ export default function ComodoDetailScreen({ comodo, onBack, onEdit }) {
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: colors.bg,
-  },
+  container: { flex: 1, backgroundColor: colors.bg },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -260,61 +265,18 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
   },
-  backBtn: {
-    padding: spacing.xs,
-  },
-  backText: {
-    color: colors.primary,
-    fontWeight: '600',
-    fontSize: 15,
-  },
-  headerCenter: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-  },
-  headerIcon: {
-    fontSize: 22,
-  },
-  headerTitle: {
-    fontSize: 18,
-    fontWeight: '700',
-    color: colors.text,
-  },
-  editBtn: {
-    padding: spacing.xs,
-  },
-  editText: {
-    color: colors.primary,
-    fontWeight: '600',
-    fontSize: 14,
-  },
-  totaisRow: {
-    flexDirection: 'row',
-    gap: spacing.sm,
-    padding: spacing.md,
-  },
-  totaisCard: {
-    flex: 1,
-    borderRadius: radius.md,
-    padding: spacing.sm,
-    alignItems: 'center',
-  },
-  totaisValor: {
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  totaisLabel: {
-    fontSize: 10,
-    color: colors.textSecondary,
-    marginTop: 2,
-    textAlign: 'center',
-  },
-  list: {
-    gap: spacing.sm,
-    padding: spacing.md,
-    paddingBottom: 80,
-  },
+  backBtn: { padding: spacing.xs },
+  backText: { color: colors.primary, fontWeight: '600', fontSize: 15 },
+  headerCenter: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  headerIcon: { fontSize: 22 },
+  headerTitle: { fontSize: 18, fontWeight: '700', color: colors.text },
+  editBtn: { padding: spacing.xs },
+  editText: { color: colors.primary, fontWeight: '600', fontSize: 14 },
+  totaisRow: { flexDirection: 'row', gap: spacing.sm, padding: spacing.md },
+  totaisCard: { flex: 1, borderRadius: radius.md, padding: spacing.sm, alignItems: 'center' },
+  totaisValor: { fontSize: 13, fontWeight: '700' },
+  totaisLabel: { fontSize: 10, color: colors.textSecondary, marginTop: 2, textAlign: 'center' },
+  list: { gap: spacing.sm, padding: spacing.md, paddingBottom: 80 },
   card: {
     backgroundColor: colors.card,
     borderRadius: radius.md,
@@ -326,16 +288,8 @@ const styles = StyleSheet.create({
     shadowRadius: 4,
     shadowOffset: { width: 0, height: 2 },
   },
-  cardComprado: {
-    borderLeftColor: colors.success,
-    opacity: 0.8,
-  },
-  cardBody: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    padding: spacing.md,
-    gap: spacing.md,
-  },
+  cardComprado: { borderLeftColor: colors.success, opacity: 0.8 },
+  cardBody: { flexDirection: 'row', alignItems: 'center', padding: spacing.md, gap: spacing.md },
   checkbox: {
     width: 24,
     height: 24,
@@ -345,54 +299,17 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  checkboxOn: {
-    backgroundColor: colors.success,
-    borderColor: colors.success,
-  },
-  checkmark: {
-    color: '#fff',
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  itemInfo: {
-    flex: 1,
-  },
-  descricao: {
-    fontSize: 15,
-    fontWeight: '600',
-    color: colors.text,
-  },
-  descricaoComprado: {
-    textDecorationLine: 'line-through',
-    color: colors.textMuted,
-  },
-  itemDetails: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginTop: 3,
-  },
-  detail: {
-    fontSize: 12,
-    color: colors.textSecondary,
-  },
-  itemTotal: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: colors.purple,
-  },
-  obs: {
-    fontSize: 11,
-    color: colors.textMuted,
-    marginTop: 2,
-  },
-  deleteTouch: {
-    padding: spacing.xs,
-  },
-  deleteBtn: {
-    color: colors.danger,
-    fontSize: 16,
-    fontWeight: '700',
-  },
+  checkboxOn: { backgroundColor: colors.success, borderColor: colors.success },
+  checkmark: { color: '#fff', fontSize: 14, fontWeight: '700' },
+  itemInfo: { flex: 1 },
+  descricao: { fontSize: 15, fontWeight: '600', color: colors.text },
+  descricaoComprado: { textDecorationLine: 'line-through', color: colors.textMuted },
+  itemDetails: { flexDirection: 'row', alignItems: 'center', marginTop: 3 },
+  detail: { fontSize: 12, color: colors.textSecondary },
+  itemTotalText: { fontSize: 13, fontWeight: '700', color: colors.purple },
+  obs: { fontSize: 11, color: colors.textMuted, marginTop: 2 },
+  deleteTouch: { padding: spacing.xs },
+  deleteBtn: { color: colors.danger, fontSize: 16, fontWeight: '700' },
   fab: {
     position: 'absolute',
     bottom: spacing.xl,
@@ -409,26 +326,10 @@ const styles = StyleSheet.create({
     shadowRadius: 8,
     shadowOffset: { width: 0, height: 4 },
   },
-  fabText: {
-    color: '#fff',
-    fontSize: 28,
-    lineHeight: 32,
-  },
-  empty: {
-    alignItems: 'center',
-    padding: spacing.xl,
-  },
-  emptyText: {
-    fontSize: 16,
-    color: colors.textSecondary,
-    fontWeight: '600',
-  },
-  emptyHint: {
-    fontSize: 13,
-    color: colors.textMuted,
-    marginTop: spacing.xs,
-    textAlign: 'center',
-  },
+  fabText: { color: '#fff', fontSize: 28, lineHeight: 32 },
+  empty: { alignItems: 'center', padding: spacing.xl },
+  emptyText: { fontSize: 16, color: colors.textSecondary, fontWeight: '600' },
+  emptyHint: { fontSize: 13, color: colors.textMuted, marginTop: spacing.xs, textAlign: 'center' },
   previewTotal: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -438,28 +339,9 @@ const styles = StyleSheet.create({
     padding: spacing.md,
     marginBottom: spacing.md,
   },
-  previewLabel: {
-    fontSize: 13,
-    color: colors.textSecondary,
-    fontWeight: '600',
-  },
-  previewValor: {
-    fontSize: 16,
-    fontWeight: '800',
-    color: colors.purple,
-  },
-  compradoBtn: {
-    padding: spacing.md,
-    borderRadius: radius.sm,
-    backgroundColor: colors.border,
-    alignItems: 'center',
-  },
-  compradoBtnOn: {
-    backgroundColor: colors.successLight,
-  },
-  compradoBtnText: {
-    fontWeight: '700',
-    color: colors.text,
-    fontSize: 14,
-  },
+  previewLabel: { fontSize: 13, color: colors.textSecondary, fontWeight: '600' },
+  previewValor: { fontSize: 16, fontWeight: '800', color: colors.purple },
+  compradoBtn: { padding: spacing.md, borderRadius: radius.sm, backgroundColor: colors.border, alignItems: 'center' },
+  compradoBtnOn: { backgroundColor: colors.successLight },
+  compradoBtnText: { fontWeight: '700', color: colors.text, fontSize: 14 },
 });
