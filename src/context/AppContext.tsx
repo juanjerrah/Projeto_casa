@@ -8,11 +8,13 @@ import React, {
 import { initSchema } from '../database/db';
 import * as EnxovalRepo from '../database/repositories/enxovalRepo';
 import * as FinanciamentoRepo from '../database/repositories/financiamentoRepo';
+import * as JurosObraRepo from '../database/repositories/jurosObraRepo';
 import * as ParcelasEntradaRepo from '../database/repositories/parcelasEntradaRepo';
 import {
   AppState,
   Comodo,
   ItemEnxoval,
+  JurosObra,
   ParcelaEntrada,
   ParcelaFinanciamento,
 } from '../types';
@@ -24,29 +26,29 @@ type Action =
   | { type: 'LOAD_ALL'; payload: Omit<AppState, 'loading'> }
   | { type: 'SET_PARCELAS_ENTRADA'; payload: ParcelaEntrada[] }
   | { type: 'SET_FINANCIAMENTO'; payload: ParcelaFinanciamento[] }
-  | { type: 'SET_COMODOS'; payload: Comodo[] };
+  | { type: 'SET_COMODOS'; payload: Comodo[] }
+  | { type: 'SET_JUROS_OBRA'; payload: JurosObra[] }
+  | { type: 'SET_DATA_ENTREGA'; payload: string };
 
 const initialState: AppState = {
   parcelasEntrada: [],
   financiamento: [],
   comodos: [],
+  jurosObra: [],
+  dataEntrega: '',
   loading: true,
 };
 
 function reducer(state: AppState, action: Action): AppState {
   switch (action.type) {
-    case 'SET_LOADING':
-      return { ...state, loading: action.payload };
-    case 'LOAD_ALL':
-      return { ...state, ...action.payload, loading: false };
-    case 'SET_PARCELAS_ENTRADA':
-      return { ...state, parcelasEntrada: action.payload };
-    case 'SET_FINANCIAMENTO':
-      return { ...state, financiamento: action.payload };
-    case 'SET_COMODOS':
-      return { ...state, comodos: action.payload };
-    default:
-      return state;
+    case 'SET_LOADING':       return { ...state, loading: action.payload };
+    case 'LOAD_ALL':          return { ...state, ...action.payload, loading: false };
+    case 'SET_PARCELAS_ENTRADA': return { ...state, parcelasEntrada: action.payload };
+    case 'SET_FINANCIAMENTO': return { ...state, financiamento: action.payload };
+    case 'SET_COMODOS':       return { ...state, comodos: action.payload };
+    case 'SET_JUROS_OBRA':    return { ...state, jurosObra: action.payload };
+    case 'SET_DATA_ENTREGA':  return { ...state, dataEntrega: action.payload };
+    default:                  return state;
   }
 }
 
@@ -59,11 +61,13 @@ interface AppContextValue {
   addParcelaEntrada: (p: ParcelaEntrada) => Promise<void>;
   updateParcelaEntrada: (p: ParcelaEntrada) => Promise<void>;
   deleteParcelaEntrada: (id: string) => Promise<void>;
+  replaceParcelasEntrada: (parcelas: ParcelaEntrada[]) => Promise<void>;
 
   // Financiamento
   addParcelaFinanciamento: (p: ParcelaFinanciamento) => Promise<void>;
   updateParcelaFinanciamento: (p: ParcelaFinanciamento) => Promise<void>;
   deleteParcelaFinanciamento: (id: string) => Promise<void>;
+  replaceFinanciamento: (parcelas: ParcelaFinanciamento[]) => Promise<void>;
 
   // Enxoval
   addComodo: (c: Omit<Comodo, 'itens'>) => Promise<void>;
@@ -72,6 +76,12 @@ interface AppContextValue {
   addItem: (item: ItemEnxoval) => Promise<void>;
   updateItem: (item: ItemEnxoval) => Promise<void>;
   deleteItem: (itemId: string) => Promise<void>;
+
+  // Juros de Obra
+  addJurosObra: (j: JurosObra) => Promise<void>;
+  updateJurosObra: (j: JurosObra) => Promise<void>;
+  deleteJurosObra: (id: string) => Promise<void>;
+  saveDataEntrega: (date: string) => Promise<void>;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -82,12 +92,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [state, dispatch] = useReducer(reducer, initialState);
 
   const reload = useCallback(async () => {
-    const [parcelasEntrada, financiamento, comodos] = await Promise.all([
+    const [parcelasEntrada, financiamento, comodos, jurosObra, dataEntrega] = await Promise.all([
       ParcelasEntradaRepo.getAllParcelasEntrada(),
       FinanciamentoRepo.getAllFinanciamento(),
       EnxovalRepo.getAllComodos(),
+      JurosObraRepo.getAllJurosObra(),
+      JurosObraRepo.getConfig('data_entrega'),
     ]);
-    dispatch({ type: 'LOAD_ALL', payload: { parcelasEntrada, financiamento, comodos } });
+    dispatch({ type: 'LOAD_ALL', payload: { parcelasEntrada, financiamento, comodos, jurosObra, dataEntrega } });
   }, []);
 
   useEffect(() => {
@@ -107,11 +119,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const deleteParcelaEntrada = useCallback(async (id: string) => {
     await ParcelasEntradaRepo.deleteParcelaEntrada(id);
-    dispatch({
-      type: 'SET_PARCELAS_ENTRADA',
-      payload: state.parcelasEntrada.filter(p => p.id !== id),
-    });
+    dispatch({ type: 'SET_PARCELAS_ENTRADA', payload: state.parcelasEntrada.filter(p => p.id !== id) });
   }, [state.parcelasEntrada]);
+
+  const replaceParcelasEntrada = useCallback(async (parcelas: ParcelaEntrada[]) => {
+    const current = await ParcelasEntradaRepo.getAllParcelasEntrada();
+    for (const p of current) await ParcelasEntradaRepo.deleteParcelaEntrada(p.id);
+    for (const p of parcelas) await ParcelasEntradaRepo.insertParcelaEntrada(p);
+    dispatch({ type: 'SET_PARCELAS_ENTRADA', payload: parcelas });
+  }, []);
 
   // Financiamento
   const addParcelaFinanciamento = useCallback(async (p: ParcelaFinanciamento) => {
@@ -126,11 +142,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const deleteParcelaFinanciamento = useCallback(async (id: string) => {
     await FinanciamentoRepo.deleteFinanciamento(id);
-    dispatch({
-      type: 'SET_FINANCIAMENTO',
-      payload: state.financiamento.filter(p => p.id !== id),
-    });
+    dispatch({ type: 'SET_FINANCIAMENTO', payload: state.financiamento.filter(p => p.id !== id) });
   }, [state.financiamento]);
+
+  const replaceFinanciamento = useCallback(async (parcelas: ParcelaFinanciamento[]) => {
+    const current = await FinanciamentoRepo.getAllFinanciamento();
+    for (const p of current) await FinanciamentoRepo.deleteFinanciamento(p.id);
+    for (const p of parcelas) await FinanciamentoRepo.insertFinanciamento(p);
+    dispatch({ type: 'SET_FINANCIAMENTO', payload: parcelas });
+  }, []);
 
   // Enxoval – Cômodos
   const addComodo = useCallback(async (c: Omit<Comodo, 'itens'>) => {
@@ -164,20 +184,34 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     dispatch({ type: 'SET_COMODOS', payload: await EnxovalRepo.getAllComodos() });
   }, []);
 
+  // Juros de Obra
+  const addJurosObra = useCallback(async (j: JurosObra) => {
+    await JurosObraRepo.insertJurosObra(j);
+    dispatch({ type: 'SET_JUROS_OBRA', payload: await JurosObraRepo.getAllJurosObra() });
+  }, []);
+
+  const updateJurosObra = useCallback(async (j: JurosObra) => {
+    await JurosObraRepo.updateJurosObra(j);
+    dispatch({ type: 'SET_JUROS_OBRA', payload: await JurosObraRepo.getAllJurosObra() });
+  }, []);
+
+  const deleteJurosObra = useCallback(async (id: string) => {
+    await JurosObraRepo.deleteJurosObra(id);
+    dispatch({ type: 'SET_JUROS_OBRA', payload: state.jurosObra.filter(j => j.id !== id) });
+  }, [state.jurosObra]);
+
+  const saveDataEntrega = useCallback(async (date: string) => {
+    await JurosObraRepo.setConfig('data_entrega', date);
+    dispatch({ type: 'SET_DATA_ENTREGA', payload: date });
+  }, []);
+
   const value: AppContextValue = {
     state,
-    addParcelaEntrada,
-    updateParcelaEntrada,
-    deleteParcelaEntrada,
-    addParcelaFinanciamento,
-    updateParcelaFinanciamento,
-    deleteParcelaFinanciamento,
-    addComodo,
-    updateComodo,
-    deleteComodo,
-    addItem,
-    updateItem,
-    deleteItem,
+    addParcelaEntrada, updateParcelaEntrada, deleteParcelaEntrada, replaceParcelasEntrada,
+    addParcelaFinanciamento, updateParcelaFinanciamento, deleteParcelaFinanciamento, replaceFinanciamento,
+    addComodo, updateComodo, deleteComodo,
+    addItem, updateItem, deleteItem,
+    addJurosObra, updateJurosObra, deleteJurosObra, saveDataEntrega,
   };
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;

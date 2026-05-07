@@ -7,7 +7,13 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { FormField, Input } from '../components/FormField';
+import {
+  CurrencyInput,
+  FormField,
+  Input,
+  formatCurrencyValue,
+  parseCurrencyValue,
+} from '../components/FormField';
 import ModalForm from '../components/ModalForm';
 import { colors, radius, spacing } from '../components/theme';
 import { useApp } from '../context/AppContext';
@@ -65,7 +71,7 @@ export default function ComodoDetailScreen({ comodo, onBack, onEdit }: Props) {
     setEditing(item);
     setForm({
       descricao: item.descricao,
-      valorUnitario: String(item.valorUnitario),
+      valorUnitario: formatCurrencyValue(item.valorUnitario),
       quantidade: String(item.quantidade),
       observacao: item.observacao,
       comprado: item.comprado,
@@ -78,9 +84,9 @@ export default function ComodoDetailScreen({ comodo, onBack, onEdit }: Props) {
       Alert.alert('Atenção', 'Informe a descrição do item.');
       return;
     }
-    const valorUnitario = parseFloat(form.valorUnitario.replace(',', '.'));
-    if (isNaN(valorUnitario) || valorUnitario < 0) {
-      Alert.alert('Atenção', 'Informe um valor unitário válido.');
+    const valorUnitario = parseCurrencyValue(form.valorUnitario);
+    if (valorUnitario < 0) {
+      Alert.alert('Atenção', 'Valor não pode ser negativo.');
       return;
     }
     const item: ItemEnxoval = {
@@ -117,8 +123,7 @@ export default function ComodoDetailScreen({ comodo, onBack, onEdit }: Props) {
 
   const previewTotal =
     form.valorUnitario && form.quantidade
-      ? (parseFloat(form.valorUnitario.replace(',', '.')) || 0) *
-        (parseInt(form.quantidade, 10) || 1)
+      ? parseCurrencyValue(form.valorUnitario) * (parseInt(form.quantidade, 10) || 1)
       : null;
 
   return (
@@ -174,13 +179,35 @@ export default function ComodoDetailScreen({ comodo, onBack, onEdit }: Props) {
                 <Text style={[styles.descricao, item.comprado && styles.descricaoComprado]}>
                   {item.descricao}
                 </Text>
-                <View style={styles.itemDetails}>
-                  <Text style={styles.detail}>
-                    {fmt(item.valorUnitario)} × {item.quantidade}
-                  </Text>
-                  <Text style={styles.itemTotalText}> = {fmt(itemTotal(item))}</Text>
+
+                {/* Linha de quantidade + preço unitário */}
+                <View style={styles.priceRow}>
+                  <View style={styles.qtdPill}>
+                    <Text style={styles.qtdText}>Qtd {item.quantidade}</Text>
+                  </View>
+
+                  {item.valorUnitario > 0 ? (
+                    <Text style={styles.unitPrice}>
+                      {fmt(item.valorUnitario)}/un
+                    </Text>
+                  ) : (
+                    <View style={styles.aCotarBadge}>
+                      <Text style={styles.aCotarText}>A cotar</Text>
+                    </View>
+                  )}
                 </View>
-                {item.observacao ? <Text style={styles.obs}>{item.observacao}</Text> : null}
+
+                {/* Total do item */}
+                {item.valorUnitario > 0 && (
+                  <View style={styles.totalRow}>
+                    <Text style={styles.totalLabel}>Total</Text>
+                    <Text style={styles.totalValue}>{fmt(itemTotal(item))}</Text>
+                  </View>
+                )}
+
+                {item.observacao ? (
+                  <Text style={styles.obs}>{item.observacao}</Text>
+                ) : null}
               </View>
               <TouchableOpacity onPress={() => handleDelete(item.id)} style={styles.deleteTouch}>
                 <Text style={styles.deleteBtn}>✕</Text>
@@ -207,12 +234,11 @@ export default function ComodoDetailScreen({ comodo, onBack, onEdit }: Props) {
             placeholder="Ex: Sofá 3 lugares, Cama box..."
           />
         </FormField>
-        <FormField label="Valor Unitário (R$)">
-          <Input
+        <FormField label="Valor Unitário (R$) — opcional">
+          <CurrencyInput
             value={form.valorUnitario}
-            onChangeText={setField('valorUnitario')}
-            keyboardType="decimal-pad"
-            placeholder="Ex: 1500"
+            onChangeValue={setField('valorUnitario')}
+            placeholder="Preencher depois"
           />
         </FormField>
         <FormField label="Quantidade">
@@ -302,12 +328,36 @@ const styles = StyleSheet.create({
   checkboxOn: { backgroundColor: colors.success, borderColor: colors.success },
   checkmark: { color: '#fff', fontSize: 14, fontWeight: '700' },
   itemInfo: { flex: 1 },
-  descricao: { fontSize: 15, fontWeight: '600', color: colors.text },
+  descricao: { fontSize: 15, fontWeight: '600', color: colors.text, marginBottom: 4 },
   descricaoComprado: { textDecorationLine: 'line-through', color: colors.textMuted },
-  itemDetails: { flexDirection: 'row', alignItems: 'center', marginTop: 3 },
-  detail: { fontSize: 12, color: colors.textSecondary },
-  itemTotalText: { fontSize: 13, fontWeight: '700', color: colors.purple },
-  obs: { fontSize: 11, color: colors.textMuted, marginTop: 2 },
+
+  priceRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, flexWrap: 'wrap' },
+  qtdPill: {
+    backgroundColor: colors.primaryLight,
+    borderRadius: 4,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+  },
+  qtdText: { fontSize: 12, fontWeight: '700', color: colors.primary },
+  unitPrice: { fontSize: 13, color: colors.textSecondary, fontWeight: '500' },
+
+  totalRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+    marginTop: 3,
+  },
+  totalLabel: { fontSize: 11, color: colors.textMuted, fontWeight: '600', textTransform: 'uppercase' },
+  totalValue: { fontSize: 14, fontWeight: '800', color: colors.purple },
+
+  aCotarBadge: {
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 4,
+    backgroundColor: colors.warningLight,
+  },
+  aCotarText: { fontSize: 11, fontWeight: '700', color: colors.warning },
+  obs: { fontSize: 11, color: colors.textMuted, marginTop: 4 },
   deleteTouch: { padding: spacing.xs },
   deleteBtn: { color: colors.danger, fontSize: 16, fontWeight: '700' },
   fab: {

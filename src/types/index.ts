@@ -17,6 +17,7 @@ export interface ParcelaFinanciamento {
   saldoDevedor: number;
   vencimento: string;
   pago: boolean;
+  amortizada: boolean;
   dataPagamento: string;
   observacao: string;
 }
@@ -38,9 +39,20 @@ export interface Comodo {
   itens: ItemEnxoval[];
 }
 
+export interface JurosObra {
+  id: string;
+  mes: string;       // MM/YYYY
+  valor: number;
+  pago: boolean;
+  dataPagamento: string;
+  observacao: string;
+}
+
 export interface AppState {
   parcelasEntrada: ParcelaEntrada[];
   financiamento: ParcelaFinanciamento[];
   comodos: Comodo[];
+  jurosObra: JurosObra[];
+  dataEntrega: string; // DD/MM/YYYY, vazio se não definido
   loading: boolean;
 }

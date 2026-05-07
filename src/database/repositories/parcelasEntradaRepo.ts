@@ -11,6 +11,12 @@ type Row = {
   observacao: string;
 };
 
+function parseVenc(v: string): number {
+  if (!v) return Infinity;
+  const [d, m, y] = v.split('/').map(Number);
+  return new Date(y, m - 1, d).getTime();
+}
+
 function toModel(row: Row): ParcelaEntrada {
   return {
     id: row.id,
@@ -25,8 +31,8 @@ function toModel(row: Row): ParcelaEntrada {
 
 export async function getAllParcelasEntrada(): Promise<ParcelaEntrada[]> {
   const db = await getDb();
-  const rows = await db.getAllAsync<Row>('SELECT * FROM parcelas_entrada ORDER BY numero ASC');
-  return rows.map(toModel);
+  const rows = await db.getAllAsync<Row>('SELECT * FROM parcelas_entrada');
+  return rows.map(toModel).sort((a, b) => parseVenc(a.vencimento) - parseVenc(b.vencimento));
 }
 
 export async function insertParcelaEntrada(p: ParcelaEntrada): Promise<void> {

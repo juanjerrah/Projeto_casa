@@ -9,6 +9,14 @@ import {
 } from 'react-native';
 import { colors, radius, spacing } from './theme';
 
+export function formatCurrencyValue(value: number): string {
+  return value.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+export function parseCurrencyValue(formatted: string): number {
+  return parseFloat(formatted.replace(/\./g, '').replace(',', '.')) || 0;
+}
+
 interface FormFieldProps {
   label?: string;
   error?: string;
@@ -31,6 +39,38 @@ export function Input(props: TextInputProps) {
       style={[styles.input, props.multiline && styles.inputMultiline]}
       placeholderTextColor={colors.textMuted}
       {...props}
+    />
+  );
+}
+
+interface CurrencyInputProps {
+  value: string;
+  onChangeValue: (formatted: string) => void;
+  placeholder?: string;
+}
+
+export function CurrencyInput({ value, onChangeValue, placeholder = '0,00' }: CurrencyInputProps) {
+  function handleChange(text: string) {
+    const digits = text.replace(/\D/g, '');
+    if (!digits) {
+      onChangeValue('');
+      return;
+    }
+    const formatted = (parseInt(digits, 10) / 100).toLocaleString('pt-BR', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    });
+    onChangeValue(formatted);
+  }
+
+  return (
+    <TextInput
+      style={styles.input}
+      value={value}
+      onChangeText={handleChange}
+      keyboardType="numeric"
+      placeholderTextColor={colors.textMuted}
+      placeholder={placeholder}
     />
   );
 }

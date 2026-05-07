@@ -21,7 +21,11 @@ export default function SummaryCard({ items }: Props) {
           key={i}
           style={[styles.card, { backgroundColor: item.bgColor ?? colors.primaryLight }]}
         >
-          <Text style={[styles.value, { color: item.color ?? colors.primary }]}>
+          <Text
+            style={[styles.value, { color: item.color ?? colors.primary }]}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+          >
             {item.value}
           </Text>
           <Text style={styles.label}>{item.label}</Text>

@@ -42,8 +42,9 @@ export default function EnxovalScreen() {
   const [selectedComodoId, setSelectedComodoId] = useState<string | null>(null);
 
   const comodos = state.comodos;
-  const totalGeral = comodos.reduce((sum, c) => sum + totalComodo(c), 0);
+  const totalCotado = comodos.reduce((sum, c) => sum + totalComodo(c), 0);
   const totalItens = comodos.reduce((sum, c) => sum + c.itens.length, 0);
+  const itensSemCotacao = comodos.reduce((sum, c) => sum + c.itens.filter(i => i.valorUnitario === 0).length, 0);
 
   function openNew() {
     setEditing(null);
@@ -100,9 +101,10 @@ export default function EnxovalScreen() {
     <View style={styles.container}>
       <SummaryCard
         items={[
-          { label: 'Total Geral', value: fmt(totalGeral), bgColor: colors.purpleLight, color: colors.purple },
-          { label: 'Cômodos', value: String(comodos.length), bgColor: colors.primaryLight, color: colors.primary },
-          { label: 'Total de Itens', value: String(totalItens), bgColor: colors.warningLight, color: colors.warning },
+          { label: 'Total Cotado', value: fmt(totalCotado), bgColor: colors.purpleLight, color: colors.purple },
+          { label: 'Itens', value: String(totalItens), bgColor: colors.primaryLight, color: colors.primary },
+          { label: 'A cotar', value: String(itensSemCotacao), bgColor: colors.warningLight, color: colors.warning },
+          { label: 'Cômodos', value: String(comodos.length), bgColor: colors.successLight, color: colors.success },
         ]}
       />
 
@@ -119,7 +121,7 @@ export default function EnxovalScreen() {
         }
         renderItem={({ item }) => {
           const total = totalComodo(item);
-          const pct = totalGeral > 0 ? (total / totalGeral) * 100 : 0;
+          const pct = totalCotado > 0 ? (total / totalCotado) * 100 : 0;
           return (
             <TouchableOpacity style={styles.card} onPress={() => setSelectedComodoId(item.id)}>
               <View style={styles.cardTop}>

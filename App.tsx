@@ -7,9 +7,10 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AppProvider, useApp } from './src/context/AppContext';
 import { colors } from './src/components/theme';
 import DashboardScreen from './src/screens/DashboardScreen';
-import ParcelasEntradaScreen from './src/screens/ParcelasEntradaScreen';
-import FinanciamentoScreen from './src/screens/FinanciamentoScreen';
 import EnxovalScreen from './src/screens/EnxovalScreen';
+import FinanciamentoScreen from './src/screens/FinanciamentoScreen';
+import JurosObraScreen from './src/screens/JurosObraScreen';
+import ParcelasEntradaScreen from './src/screens/ParcelasEntradaScreen';
 
 const Tab = createBottomTabNavigator();
 
@@ -64,6 +65,15 @@ function TabsNavigator() {
           headerTitle: 'Financiamento',
           tabBarIcon: ({ color, size }) => <Text style={{ fontSize: size, color }}>🏦</Text>,
           tabBarBadge: pendentesFinanc > 0 ? pendentesFinanc : undefined,
+        }}
+      />
+      <Tab.Screen
+        name="JurosObra"
+        component={JurosObraScreen}
+        options={{
+          title: 'Juros Obra',
+          headerTitle: 'Juros de Obra',
+          tabBarIcon: ({ color, size }) => <Text style={{ fontSize: size, color }}>🏗️</Text>,
         }}
       />
       <Tab.Screen

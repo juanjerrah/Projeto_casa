@@ -8,7 +8,7 @@ import {
 import DonutChart from '../components/DonutChart';
 import { colors, radius, spacing } from '../components/theme';
 import { useApp } from '../context/AppContext';
-import { Comodo, ParcelaEntrada, ParcelaFinanciamento } from '../types';
+import { Comodo, JurosObra, ParcelaEntrada, ParcelaFinanciamento } from '../types';
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
@@ -77,10 +77,14 @@ function StatRow({ items }: StatRowProps) {
     <View style={statStyles.row}>
       {items.map((item, i) => (
         <View key={i} style={statStyles.item}>
-          <Text style={[statStyles.value, item.color ? { color: item.color } : undefined]}>
+          <Text
+            style={[statStyles.value, item.color ? { color: item.color } : undefined]}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+          >
             {item.value}
           </Text>
-          <Text style={statStyles.label}>{item.label}</Text>
+          <Text style={statStyles.label} numberOfLines={1}>{item.label}</Text>
         </View>
       ))}
     </View>
@@ -100,13 +104,13 @@ function HBar({ label, value, maxValue, color, icon }: HBarProps) {
     <View style={hbarStyles.row}>
       <Text style={hbarStyles.icon}>{icon}</Text>
       <View style={hbarStyles.info}>
-        <View style={hbarStyles.labelRow}>
-          <Text style={hbarStyles.label} numberOfLines={1}>{label}</Text>
-          <Text style={[hbarStyles.val, { color }]}>{fmtShort(value)}</Text>
-        </View>
+        <Text style={hbarStyles.label} numberOfLines={1}>{label}</Text>
         <View style={hbarStyles.track}>
           <View style={[hbarStyles.fill, { width: `${pct}%`, backgroundColor: color }]} />
         </View>
+        <Text style={[hbarStyles.val, { color }]} numberOfLines={1} adjustsFontSizeToFit>
+          {fmt(value)}
+        </Text>
       </View>
     </View>
   );
@@ -133,9 +137,9 @@ function EntradaSection({ parcelas }: { parcelas: ParcelaEntrada[] }) {
       />
       <StatRow
         items={[
-          { label: 'Total', value: fmtShort(total), color: colors.text },
-          { label: 'Pago', value: fmtShort(pago), color: colors.success },
-          { label: 'Pendente', value: fmtShort(pendente), color: colors.danger },
+          { label: 'Total', value: fmt(total), color: colors.text },
+          { label: 'Pago', value: fmt(pago), color: colors.success },
+          { label: 'Pendente', value: fmt(pendente), color: colors.danger },
         ]}
       />
       {proxima && (
@@ -154,12 +158,23 @@ function EntradaSection({ parcelas }: { parcelas: ParcelaEntrada[] }) {
 // ─── Financiamento section ────────────────────────────────────────────────
 
 function FinanciamentoSection({ parcelas }: { parcelas: ParcelaFinanciamento[] }) {
-  const totalPago = parcelas.filter(p => p.pago).reduce((s, p) => s + p.valor, 0);
+  const amortizadas = parcelas.filter(p => p.amortizada);
   const pagas = parcelas.filter(p => p.pago).length;
   const pendentes = parcelas.filter(p => !p.pago);
   const proxima = pendentes[0] ?? null;
   const saldoDevedor = proxima?.saldoDevedor ?? 0;
   const pct = progressPercent(pagas, parcelas.length);
+
+  // Quanto foi realmente pago: parcelas normais pelo valor cheio, amortizadas pelo valor amortizado
+  const totalPago = parcelas
+    .filter(p => p.pago)
+    .reduce((s, p) => s + (p.amortizada ? p.amortizacao : p.valor), 0);
+
+  // Economia = soma de (valor original − valor amortizado) de cada parcela amortizada
+  const valorEconomizado = amortizadas.reduce(
+    (s, p) => s + Math.max(0, p.valor - p.amortizacao),
+    0,
+  );
 
   return (
     <View style={cardStyles.card}>
@@ -172,11 +187,22 @@ function FinanciamentoSection({ parcelas }: { parcelas: ParcelaFinanciamento[] }
       />
       <StatRow
         items={[
-          { label: 'Total Pago', value: fmtShort(totalPago), color: colors.success },
-          { label: 'Saldo Devedor', value: fmtShort(saldoDevedor), color: colors.danger },
+          { label: 'Total Pago', value: fmt(totalPago), color: colors.success },
+          { label: 'Saldo Devedor', value: fmt(saldoDevedor), color: colors.danger },
           { label: 'Restantes', value: String(pendentes.length), color: colors.primary },
         ]}
       />
+      {valorEconomizado > 0 && (
+        <View style={financStyles.economiaCard}>
+          <Text style={financStyles.economiaIcon}>💰</Text>
+          <View style={financStyles.economiaInfo}>
+            <Text style={financStyles.economiaLabel}>
+              Economizado com amortizações ({amortizadas.length} parcela{amortizadas.length !== 1 ? 's' : ''})
+            </Text>
+            <Text style={financStyles.economiaValor}>{fmt(valorEconomizado)}</Text>
+          </View>
+        </View>
+      )}
       {proxima && (
         <View style={cardStyles.nextRow}>
           <Text style={cardStyles.nextLabel}>Próxima</Text>
@@ -190,18 +216,58 @@ function FinanciamentoSection({ parcelas }: { parcelas: ParcelaFinanciamento[] }
   );
 }
 
+// ─── Juros de Obra section ───────────────────────────────────────────────
+
+function JurosObraSection({ juros, dataEntrega }: { juros: JurosObra[]; dataEntrega: string }) {
+  const totalPago = juros.filter(j => j.pago).reduce((s, j) => s + j.valor, 0);
+  const totalGeral = juros.reduce((s, j) => s + j.valor, 0);
+  const pagoCount = juros.filter(j => j.pago).length;
+  const pct = progressPercent(pagoCount, juros.length);
+  const entregue = dataEntrega ? new Date() > (() => {
+    const [d, m, y] = dataEntrega.split('/').map(Number);
+    return new Date(y, m - 1, d);
+  })() : false;
+
+  return (
+    <View style={cardStyles.card}>
+      <SectionHeader icon="🏗️" title="Juros de Obra" color={colors.warning} />
+      {entregue ? (
+        <View style={jurosStyles.entregueTag}>
+          <Text style={jurosStyles.entregueText}>✅ Imóvel entregue — juros encerrados</Text>
+        </View>
+      ) : dataEntrega ? (
+        <Text style={jurosStyles.entregaInfo}>Previsão de entrega: {dataEntrega}</Text>
+      ) : null}
+      <ProgressBar
+        pct={pct}
+        color={colors.warning}
+        leftLabel={`${pagoCount}/${juros.length} meses pagos`}
+        rightLabel={`${pct.toFixed(0)}%`}
+      />
+      <StatRow
+        items={[
+          { label: 'Total Geral', value: fmt(totalGeral), color: colors.warning },
+          { label: 'Pago', value: fmt(totalPago), color: colors.success },
+          { label: 'Pendente', value: fmt(totalGeral - totalPago), color: colors.danger },
+        ]}
+      />
+    </View>
+  );
+}
+
 // ─── Enxoval section ─────────────────────────────────────────────────────
 
 function EnxovalSection({ comodos }: { comodos: Comodo[] }) {
-  const totalGeral = comodos.reduce((s, c) => s + totalComodo(c), 0);
-  const comprado = comodos.reduce(
-    (s, c) => s + c.itens.filter(i => i.comprado).reduce((si, i) => si + i.valorUnitario * i.quantidade, 0),
-    0,
-  );
-  const pendente = totalGeral - comprado;
-  const totalItens = comodos.reduce((s, c) => s + c.itens.length, 0);
-  const compradosCount = comodos.reduce((s, c) => s + c.itens.filter(i => i.comprado).length, 0);
-  const pct = progressPercent(comprado, totalGeral);
+  const allItens = comodos.flatMap(c => c.itens);
+  const itensCotados = allItens.filter(i => i.valorUnitario > 0);
+  const semCotacao = allItens.length - itensCotados.length;
+
+  const totalCotado = itensCotados.reduce((s, i) => s + i.valorUnitario * i.quantidade, 0);
+  const totalComprado = itensCotados
+    .filter(i => i.comprado)
+    .reduce((s, i) => s + i.valorUnitario * i.quantidade, 0);
+  const compradosCount = allItens.filter(i => i.comprado).length;
+  const pct = progressPercent(totalComprado, totalCotado);
   const maxComodo = Math.max(...comodos.map(c => totalComodo(c)), 1);
 
   const COMODO_COLORS = [
@@ -212,17 +278,26 @@ function EnxovalSection({ comodos }: { comodos: Comodo[] }) {
   return (
     <View style={cardStyles.card}>
       <SectionHeader icon="🛋️" title="Enxoval da Casa" color={colors.purple} />
+
+      {semCotacao > 0 && (
+        <View style={enxStyles.aCotarBanner}>
+          <Text style={enxStyles.aCotarBannerText}>
+            ⏳ {semCotacao} {semCotacao === 1 ? 'item ainda' : 'itens ainda'} sem valor definido
+          </Text>
+        </View>
+      )}
+
       <ProgressBar
         pct={pct}
         color={colors.purple}
-        leftLabel={`${compradosCount}/${totalItens} itens`}
-        rightLabel={`${pct.toFixed(0)}% comprado`}
+        leftLabel={`${compradosCount}/${allItens.length} itens comprados`}
+        rightLabel={`${pct.toFixed(0)}% do valor`}
       />
       <StatRow
         items={[
-          { label: 'Total', value: fmtShort(totalGeral), color: colors.purple },
-          { label: 'Comprado', value: fmtShort(comprado), color: colors.success },
-          { label: 'Pendente', value: fmtShort(pendente), color: colors.warning },
+          { label: 'Cotado', value: fmt(totalCotado), color: colors.purple },
+          { label: 'Comprado', value: fmt(totalComprado), color: colors.success },
+          { label: 'A comprar', value: fmt(totalCotado - totalComprado), color: colors.warning },
         ]}
       />
       {comodos.length > 0 && (
@@ -253,20 +328,24 @@ export default function DashboardScreen() {
     const entrada = state.parcelasEntrada.reduce((s, p) => s + p.valor, 0);
     const financiamento = state.financiamento.reduce((s, p) => s + p.valor, 0);
     const enxoval = state.comodos.reduce((s, c) => s + totalComodo(c), 0);
-    return { entrada, financiamento, enxoval, geral: entrada + financiamento + enxoval };
+    const jurosObra = state.jurosObra.reduce((s, j) => s + j.valor, 0);
+    return { entrada, financiamento, enxoval, jurosObra, geral: entrada + financiamento + enxoval + jurosObra };
   }, [state]);
 
   const totalPago = useMemo(() => {
     const entradaPago = state.parcelasEntrada.filter(p => p.pago).reduce((s, p) => s + p.valor, 0);
-    const financPago = state.financiamento.filter(p => p.pago).reduce((s, p) => s + p.valor, 0);
+    const financPago = state.financiamento
+      .filter(p => p.pago)
+      .reduce((s, p) => s + (p.amortizada ? p.amortizacao : p.valor), 0);
     const enxovalComprado = state.comodos.reduce(
       (s, c) => s + c.itens.filter(i => i.comprado).reduce((si, i) => si + i.valorUnitario * i.quantidade, 0),
       0,
     );
-    return entradaPago + financPago + enxovalComprado;
+    const jurosPago = state.jurosObra.filter(j => j.pago).reduce((s, j) => s + j.valor, 0);
+    return entradaPago + financPago + enxovalComprado + jurosPago;
   }, [state]);
 
-  const isEmpty = totals.geral === 0;
+  const isEmpty = totals.geral === 0 && state.jurosObra.length === 0;
 
   return (
     <ScrollView
@@ -277,16 +356,24 @@ export default function DashboardScreen() {
       {/* ── Total Geral ── */}
       <View style={styles.totalCard}>
         <Text style={styles.totalLabel}>Total Investido no Imóvel</Text>
-        <Text style={styles.totalValue}>{fmt(totals.geral)}</Text>
+        <Text style={styles.totalValue} numberOfLines={1} adjustsFontSizeToFit>
+          {fmt(totals.geral)}
+        </Text>
         <View style={styles.totalRow}>
           <View style={styles.totalItem}>
-            <Text style={styles.totalItemVal}>{fmtShort(totalPago)}</Text>
+            <Text style={styles.totalItemVal} numberOfLines={1} adjustsFontSizeToFit>
+              {fmt(totalPago)}
+            </Text>
             <Text style={styles.totalItemLabel}>Já pago</Text>
           </View>
           <View style={styles.totalDivider} />
           <View style={styles.totalItem}>
-            <Text style={[styles.totalItemVal, { color: 'rgba(255,255,255,0.7)' }]}>
-              {fmtShort(totals.geral - totalPago)}
+            <Text
+              style={[styles.totalItemVal, { color: 'rgba(255,255,255,0.7)' }]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+            >
+              {fmt(totals.geral - totalPago)}
             </Text>
             <Text style={styles.totalItemLabel}>A pagar</Text>
           </View>
@@ -301,6 +388,7 @@ export default function DashboardScreen() {
             slices={[
               { value: totals.entrada, color: colors.warning, label: 'Entrada' },
               { value: totals.financiamento, color: colors.primary, label: 'Financiamento' },
+              { value: totals.jurosObra, color: '#F59E0B', label: 'Juros Obra' },
               { value: totals.enxoval, color: colors.purple, label: 'Enxoval' },
             ]}
             centerLabel={fmtShort(totals.geral)}
@@ -326,6 +414,10 @@ export default function DashboardScreen() {
 
       {state.financiamento.length > 0 && (
         <FinanciamentoSection parcelas={state.financiamento} />
+      )}
+
+      {state.jurosObra.length > 0 && (
+        <JurosObraSection juros={state.jurosObra} dataEntrega={state.dataEntrega} />
       )}
 
       {state.comodos.length > 0 && (
@@ -364,9 +456,11 @@ const styles = StyleSheet.create({
   },
   totalValue: {
     color: '#fff',
-    fontSize: 34,
+    fontSize: 30,
     fontWeight: '800',
     letterSpacing: -0.5,
+    width: '100%',
+    textAlign: 'center',
   },
   totalRow: {
     flexDirection: 'row',
@@ -376,11 +470,15 @@ const styles = StyleSheet.create({
   },
   totalItem: {
     alignItems: 'center',
+    flex: 1,
+    minWidth: 0,
   },
   totalItemVal: {
     color: '#fff',
-    fontSize: 16,
+    fontSize: 14,
     fontWeight: '700',
+    width: '100%',
+    textAlign: 'center',
   },
   totalItemLabel: {
     color: 'rgba(255,255,255,0.7)',
@@ -523,11 +621,14 @@ const statStyles = StyleSheet.create({
     borderRadius: radius.sm,
     padding: spacing.sm,
     alignItems: 'center',
+    minWidth: 0, // permite que o flex item encolha abaixo do conteúdo
   },
   value: {
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: '700',
     color: colors.text,
+    width: '100%',
+    textAlign: 'center',
   },
   label: {
     fontSize: 10,
@@ -540,33 +641,28 @@ const statStyles = StyleSheet.create({
 const hbarStyles = StyleSheet.create({
   row: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'flex-start',
     gap: spacing.sm,
   },
   icon: {
     fontSize: 18,
     width: 24,
     textAlign: 'center',
+    marginTop: 2,
   },
   info: {
     flex: 1,
     gap: 4,
   },
-  labelRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
   label: {
     fontSize: 13,
     color: colors.text,
     fontWeight: '500',
-    flex: 1,
-    marginRight: spacing.sm,
   },
   val: {
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: '700',
+    textAlign: 'right',
   },
   track: {
     height: 6,
@@ -578,6 +674,34 @@ const hbarStyles = StyleSheet.create({
     height: 6,
     borderRadius: 3,
   },
+});
+
+const financStyles = StyleSheet.create({
+  economiaCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    backgroundColor: '#F0FDF4',
+    borderRadius: radius.md,
+    padding: spacing.md,
+    borderWidth: 1,
+    borderColor: colors.success,
+  },
+  economiaIcon: { fontSize: 22 },
+  economiaInfo: { flex: 1 },
+  economiaLabel: { fontSize: 12, color: colors.success, fontWeight: '600' },
+  economiaValor: { fontSize: 16, fontWeight: '800', color: colors.success, marginTop: 2 },
+});
+
+const jurosStyles = StyleSheet.create({
+  entregueTag: {
+    backgroundColor: colors.successLight,
+    borderRadius: 6,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xs,
+  },
+  entregueText: { fontSize: 12, color: colors.success, fontWeight: '700' },
+  entregaInfo: { fontSize: 12, color: colors.textSecondary, fontWeight: '600' },
 });
 
 const enxStyles = StyleSheet.create({
@@ -592,5 +716,16 @@ const enxStyles = StyleSheet.create({
     textTransform: 'uppercase',
     letterSpacing: 0.5,
     marginBottom: spacing.xs,
+  },
+  aCotarBanner: {
+    backgroundColor: colors.warningLight,
+    borderRadius: 6,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xs,
+  },
+  aCotarBannerText: {
+    fontSize: 12,
+    color: colors.warning,
+    fontWeight: '600',
   },
 });

@@ -10,9 +10,16 @@ type Row = {
   saldo_devedor: number;
   vencimento: string;
   pago: number;
+  amortizada: number;
   data_pagamento: string;
   observacao: string;
 };
+
+function parseVenc(v: string): number {
+  if (!v) return Infinity;
+  const [d, m, y] = v.split('/').map(Number);
+  return new Date(y, m - 1, d).getTime();
+}
 
 function toModel(row: Row): ParcelaFinanciamento {
   return {
@@ -23,27 +30,31 @@ function toModel(row: Row): ParcelaFinanciamento {
     juros: row.juros,
     saldoDevedor: row.saldo_devedor,
     vencimento: row.vencimento,
-    pago: row.pago === 1,
+    pago: Boolean(row.pago),
+    amortizada: Boolean(row.amortizada),
     dataPagamento: row.data_pagamento,
     observacao: row.observacao,
   };
 }
 
+const SELECT_COLS =
+  'id, numero, valor, amortizacao, juros, saldo_devedor, vencimento, pago, amortizada, data_pagamento, observacao';
+
 export async function getAllFinanciamento(): Promise<ParcelaFinanciamento[]> {
   const db = await getDb();
-  const rows = await db.getAllAsync<Row>('SELECT * FROM financiamento ORDER BY numero ASC');
-  return rows.map(toModel);
+  const rows = await db.getAllAsync<Row>(`SELECT ${SELECT_COLS} FROM financiamento`);
+  return rows.map(toModel).sort((a, b) => parseVenc(a.vencimento) - parseVenc(b.vencimento));
 }
 
 export async function insertFinanciamento(p: ParcelaFinanciamento): Promise<void> {
   const db = await getDb();
   await db.runAsync(
     `INSERT INTO financiamento
-     (id, numero, valor, amortizacao, juros, saldo_devedor, vencimento, pago, data_pagamento, observacao)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+     (id, numero, valor, amortizacao, juros, saldo_devedor, vencimento, pago, amortizada, data_pagamento, observacao)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       p.id, p.numero, p.valor, p.amortizacao, p.juros, p.saldoDevedor,
-      p.vencimento, p.pago ? 1 : 0, p.dataPagamento, p.observacao,
+      p.vencimento, p.pago ? 1 : 0, p.amortizada ? 1 : 0, p.dataPagamento, p.observacao,
     ],
   );
 }
@@ -53,11 +64,11 @@ export async function updateFinanciamento(p: ParcelaFinanciamento): Promise<void
   await db.runAsync(
     `UPDATE financiamento
      SET numero=?, valor=?, amortizacao=?, juros=?, saldo_devedor=?, vencimento=?,
-         pago=?, data_pagamento=?, observacao=?
+         pago=?, amortizada=?, data_pagamento=?, observacao=?
      WHERE id=?`,
     [
       p.numero, p.valor, p.amortizacao, p.juros, p.saldoDevedor,
-      p.vencimento, p.pago ? 1 : 0, p.dataPagamento, p.observacao, p.id,
+      p.vencimento, p.pago ? 1 : 0, p.amortizada ? 1 : 0, p.dataPagamento, p.observacao, p.id,
     ],
   );
 }

@@ -1,0 +1,29 @@
+node_modules
+.git
+.expo
+dist
+web-build
+
+# Credenciais e certificados
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+*.pem
+.env*
+
+# Pastas nativas geradas
+ios
+android
+.kotlin
+
+# Logs e artefatos de debug
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+*.tsbuildinfo
+.metro-health-check*
+
+# OS
+.DS_Store

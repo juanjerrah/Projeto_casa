@@ -45,6 +45,21 @@ export async function initSchema(): Promise<void> {
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
 
+    CREATE TABLE IF NOT EXISTS juros_obra (
+      id TEXT PRIMARY KEY NOT NULL,
+      mes TEXT NOT NULL,
+      valor REAL NOT NULL DEFAULT 0,
+      pago INTEGER NOT NULL DEFAULT 0,
+      data_pagamento TEXT NOT NULL DEFAULT '',
+      observacao TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS app_config (
+      key TEXT PRIMARY KEY NOT NULL,
+      value TEXT NOT NULL DEFAULT ''
+    );
+
     CREATE TABLE IF NOT EXISTS itens_enxoval (
       id TEXT PRIMARY KEY NOT NULL,
       comodo_id TEXT NOT NULL REFERENCES comodos(id) ON DELETE CASCADE,
@@ -56,4 +71,15 @@ export async function initSchema(): Promise<void> {
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
   `);
+
+  // Migrations — adiciona coluna apenas se não existir
+  const cols = await db.getAllAsync<{ name: string }>(
+    "SELECT name FROM pragma_table_info('financiamento')",
+  );
+  const hasAmortizada = cols.some(c => c.name === 'amortizada');
+  if (!hasAmortizada) {
+    await db.execAsync(
+      'ALTER TABLE financiamento ADD COLUMN amortizada INTEGER NOT NULL DEFAULT 0',
+    );
+  }
 }

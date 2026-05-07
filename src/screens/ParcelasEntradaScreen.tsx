@@ -7,15 +7,31 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { FormField, Input, ToggleSwitch } from '../components/FormField';
+import DatePickerField from '../components/DatePickerField';
+import {
+  CurrencyInput,
+  FormField,
+  Input,
+  ToggleSwitch,
+  formatCurrencyValue,
+  parseCurrencyValue,
+} from '../components/FormField';
+import GruposParcelasInput, { GrupoItem, emptyGrupo } from '../components/GruposParcelasInput';
 import ModalForm from '../components/ModalForm';
 import SummaryCard from '../components/SummaryCard';
 import { colors, radius, spacing } from '../components/theme';
+import VencimentoField from '../components/VencimentoField';
 import { useApp } from '../context/AppContext';
 import { ParcelaEntrada } from '../types';
 import { uid } from '../utils/uid';
 
-interface FormState {
+// ─── Tipos ───────────────────────────────────────────────────────────────────
+
+interface BatchForm {
+  grupos: GrupoItem[]; // cada grupo tem seu próprio diaVencimento + mesAnoInicio
+}
+
+interface EditForm {
   numero: string;
   valor: string;
   vencimento: string;
@@ -24,7 +40,11 @@ interface FormState {
   observacao: string;
 }
 
-const EMPTY_FORM: FormState = {
+function makeBatch(): BatchForm {
+  return { grupos: [emptyGrupo(true)] };
+}
+
+const EMPTY_EDIT: EditForm = {
   numero: '',
   valor: '',
   vencimento: '',
@@ -33,62 +53,128 @@ const EMPTY_FORM: FormState = {
   observacao: '',
 };
 
+// ─── Helpers ─────────────────────────────────────────────────────────────────
+
 function fmt(value: number): string {
   return value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 }
 
+function gerarVencimento(dia: number, mesBase: Date, offset: number): string {
+  const date = new Date(mesBase.getFullYear(), mesBase.getMonth() + offset, 1);
+  return `${String(dia).padStart(2, '0')}/${String(date.getMonth() + 1).padStart(2, '0')}/${date.getFullYear()}`;
+}
+
+// ─── Screen ──────────────────────────────────────────────────────────────────
+
 export default function ParcelasEntradaScreen() {
-  const { state, addParcelaEntrada, updateParcelaEntrada, deleteParcelaEntrada } = useApp();
-  const [modalVisible, setModalVisible] = useState(false);
+  const {
+    state,
+    addParcelaEntrada,
+    updateParcelaEntrada,
+    deleteParcelaEntrada,
+  } = useApp();
+
+  const [batchVisible, setBatchVisible] = useState(false);
+  const [editVisible, setEditVisible] = useState(false);
   const [editing, setEditing] = useState<ParcelaEntrada | null>(null);
-  const [form, setForm] = useState<FormState>(EMPTY_FORM);
+  const [batch, setBatch] = useState<BatchForm>(makeBatch);
+  const [form, setForm] = useState<EditForm>(EMPTY_EDIT);
 
   const parcelas = state.parcelasEntrada;
-  const total = parcelas.reduce((sum, p) => sum + p.valor, 0);
+  const total = parcelas.reduce((s, p) => s + p.valor, 0);
   const pagas = parcelas.filter(p => p.pago);
-  const totalPago = pagas.reduce((sum, p) => sum + p.valor, 0);
+  const totalPago = pagas.reduce((s, p) => s + p.valor, 0);
   const totalPendente = total - totalPago;
 
-  function openNew() {
-    setEditing(null);
-    setForm({ ...EMPTY_FORM, numero: String(parcelas.length + 1) });
-    setModalVisible(true);
+  // ─── Batch creation (append) ──────────────────────────────────────────────
+
+  function openBatch() {
+    setBatch(makeBatch());
+    setBatchVisible(true);
   }
 
-  function openEdit(parcela: ParcelaEntrada) {
-    setEditing(parcela);
+  async function handleBatchCreate() {
+    // Validar todos os grupos
+    for (const g of batch.grupos) {
+      const qtd = parseInt(g.quantidade, 10);
+      const valor = parseCurrencyValue(g.valor);
+      const dia = parseInt(g.diaVencimento ?? '', 10);
+
+      if (!qtd || qtd < 1) {
+        Alert.alert('Atenção', 'Informe a quantidade em todos os grupos.');
+        return;
+      }
+      if (!valor || valor <= 0) {
+        Alert.alert('Atenção', 'Informe um valor válido em todos os grupos.');
+        return;
+      }
+      if (!dia || dia < 1 || dia > 31) {
+        Alert.alert('Atenção', 'Informe o dia de vencimento em todos os grupos (1–31).');
+        return;
+      }
+    }
+
+    // Gerar novas parcelas com numeração continuando a partir das existentes
+    let numero = parcelas.length + 1;
+    const novas: ParcelaEntrada[] = [];
+
+    for (const g of batch.grupos) {
+      const qtd = parseInt(g.quantidade, 10);
+      const valor = parseCurrencyValue(g.valor);
+      const dia = parseInt(g.diaVencimento!, 10);
+      const mesBase = g.mesAnoInicio ?? new Date();
+
+      for (let i = 0; i < qtd; i++) {
+        novas.push({
+          id: uid(),
+          numero,
+          valor,
+          vencimento: gerarVencimento(dia, mesBase, i),
+          pago: false,
+          dataPagamento: '',
+          observacao: '',
+        });
+        numero++;
+      }
+    }
+
+    for (const p of novas) {
+      await addParcelaEntrada(p);
+    }
+    setBatchVisible(false);
+  }
+
+  // ─── Individual edit ──────────────────────────────────────────────────────
+
+  function openEdit(p: ParcelaEntrada) {
+    setEditing(p);
     setForm({
-      numero: String(parcela.numero),
-      valor: String(parcela.valor),
-      vencimento: parcela.vencimento,
-      pago: parcela.pago,
-      dataPagamento: parcela.dataPagamento,
-      observacao: parcela.observacao,
+      numero: String(p.numero),
+      valor: formatCurrencyValue(p.valor),
+      vencimento: p.vencimento,
+      pago: p.pago,
+      dataPagamento: p.dataPagamento,
+      observacao: p.observacao,
     });
-    setModalVisible(true);
+    setEditVisible(true);
   }
 
-  async function handleSave() {
-    const valorNum = parseFloat(form.valor.replace(',', '.'));
-    if (isNaN(valorNum) || valorNum <= 0) {
+  async function handleEditSave() {
+    const valorNum = parseCurrencyValue(form.valor);
+    if (!valorNum || valorNum <= 0) {
       Alert.alert('Atenção', 'Informe um valor válido.');
       return;
     }
-    const payload: ParcelaEntrada = {
-      id: editing?.id ?? uid(),
-      numero: Number(form.numero) || parcelas.length + 1,
+    await updateParcelaEntrada({
+      id: editing!.id,
+      numero: Number(form.numero) || editing!.numero,
       valor: valorNum,
       vencimento: form.vencimento,
       pago: form.pago,
       dataPagamento: form.pago ? form.dataPagamento : '',
       observacao: form.observacao,
-    };
-    if (editing) {
-      await updateParcelaEntrada(payload);
-    } else {
-      await addParcelaEntrada(payload);
-    }
-    setModalVisible(false);
+    });
+    setEditVisible(false);
   }
 
   function handleDelete(id: string) {
@@ -98,17 +184,52 @@ export default function ParcelasEntradaScreen() {
     ]);
   }
 
-  function togglePago(parcela: ParcelaEntrada) {
+  function togglePago(p: ParcelaEntrada) {
     updateParcelaEntrada({
-      ...parcela,
-      pago: !parcela.pago,
-      dataPagamento: !parcela.pago ? new Date().toLocaleDateString('pt-BR') : '',
+      ...p,
+      pago: !p.pago,
+      dataPagamento: !p.pago ? new Date().toLocaleDateString('pt-BR') : '',
     });
   }
 
-  function setField<K extends keyof FormState>(field: K) {
-    return (value: FormState[K]) => setForm(f => ({ ...f, [field]: value }));
+  function setEditField<K extends keyof EditForm>(field: K) {
+    return (value: EditForm[K]) => setForm(f => ({ ...f, [field]: value }));
   }
+
+  // ─── Preview ──────────────────────────────────────────────────────────────
+
+  function buildPreview() {
+    const previews: { numero: number; vencimento: string; valor: number }[] = [];
+    let num = parcelas.length + 1;
+
+    for (const g of batch.grupos) {
+      const qtd = parseInt(g.quantidade, 10) || 0;
+      const val = parseCurrencyValue(g.valor);
+      const dia = parseInt(g.diaVencimento ?? '', 10);
+      const mesBase = g.mesAnoInicio ?? new Date();
+
+      if (!dia || dia < 1 || dia > 31) continue;
+
+      const show = Math.min(qtd, 3 - previews.length);
+      for (let i = 0; i < show; i++) {
+        previews.push({
+          numero: num,
+          vencimento: gerarVencimento(dia, mesBase, i),
+          valor: val,
+        });
+        num++;
+      }
+      if (previews.length >= 3) { num += qtd - show; break; }
+      num += qtd - show;
+    }
+
+    const totalQtd = batch.grupos.reduce((s, g) => s + (parseInt(g.quantidade, 10) || 0), 0);
+    return { previews, totalQtd };
+  }
+
+  // ─── Render ───────────────────────────────────────────────────────────────
+
+  const { previews, totalQtd } = buildPreview();
 
   return (
     <View style={styles.container}>
@@ -127,8 +248,9 @@ export default function ParcelasEntradaScreen() {
         contentContainerStyle={styles.list}
         ListEmptyComponent={
           <View style={styles.empty}>
+            <Text style={styles.emptyIcon}>🏠</Text>
             <Text style={styles.emptyText}>Nenhuma parcela cadastrada.</Text>
-            <Text style={styles.emptyHint}>Toque em + para adicionar.</Text>
+            <Text style={styles.emptyHint}>Toque em + para adicionar parcelas da entrada.</Text>
           </View>
         }
         renderItem={({ item }) => (
@@ -164,38 +286,56 @@ export default function ParcelasEntradaScreen() {
         )}
       />
 
-      <TouchableOpacity style={styles.fab} onPress={openNew}>
+      <TouchableOpacity style={styles.fab} onPress={openBatch}>
         <Text style={styles.fabText}>+</Text>
       </TouchableOpacity>
 
+      {/* ── Modal: Adicionar parcelas ── */}
       <ModalForm
-        visible={modalVisible}
-        title={editing ? 'Editar Parcela' : 'Nova Parcela'}
-        onClose={() => setModalVisible(false)}
-        onSave={handleSave}
+        visible={batchVisible}
+        title="Adicionar Parcelas"
+        onClose={() => setBatchVisible(false)}
+        onSave={handleBatchCreate}
+        saveLabel="Adicionar"
       >
-        <FormField label="Nº da Parcela">
-          <Input
-            value={form.numero}
-            onChangeText={setField('numero')}
-            keyboardType="numeric"
-            placeholder="Ex: 1"
-          />
-        </FormField>
+        <GruposParcelasInput
+          grupos={batch.grupos}
+          onChange={grupos => setBatch({ grupos })}
+          showVencimento
+        />
+
+        {previews.length > 0 && (
+          <View style={styles.preview}>
+            <Text style={styles.previewTitle}>
+              Prévia — {parcelas.length > 0 ? `continuando do nº ${parcelas.length + 1}` : 'primeira cobrança'}:
+            </Text>
+            {previews.map(p => (
+              <Text key={p.numero} style={styles.previewDate}>
+                Parcela {p.numero}: {p.vencimento}
+                {p.valor > 0
+                  ? ` · ${p.valor.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}`
+                  : ''}
+              </Text>
+            ))}
+            {totalQtd > 3 && (
+              <Text style={styles.previewMore}>... até parcela {parcelas.length + totalQtd}</Text>
+            )}
+          </View>
+        )}
+      </ModalForm>
+
+      {/* ── Modal: Editar parcela individual ── */}
+      <ModalForm
+        visible={editVisible}
+        title={`Editar Parcela ${editing?.numero ?? ''}`}
+        onClose={() => setEditVisible(false)}
+        onSave={handleEditSave}
+      >
         <FormField label="Valor (R$)">
-          <Input
-            value={form.valor}
-            onChangeText={setField('valor')}
-            keyboardType="decimal-pad"
-            placeholder="Ex: 5000"
-          />
+          <CurrencyInput value={form.valor} onChangeValue={setEditField('valor')} placeholder="0,00" />
         </FormField>
-        <FormField label="Data de Vencimento">
-          <Input
-            value={form.vencimento}
-            onChangeText={setField('vencimento')}
-            placeholder="DD/MM/AAAA"
-          />
+        <FormField label="Vencimento">
+          <VencimentoField value={form.vencimento} onChange={setEditField('vencimento')} />
         </FormField>
         <FormField label="Status">
           <ToggleSwitch
@@ -207,17 +347,17 @@ export default function ParcelasEntradaScreen() {
         </FormField>
         {form.pago && (
           <FormField label="Data do Pagamento">
-            <Input
+            <DatePickerField
               value={form.dataPagamento}
-              onChangeText={setField('dataPagamento')}
-              placeholder="DD/MM/AAAA"
+              onChange={setEditField('dataPagamento')}
+              placeholder="Selecionar data do pagamento"
             />
           </FormField>
         )}
         <FormField label="Observação">
           <Input
             value={form.observacao}
-            onChangeText={setField('observacao')}
+            onChangeText={setEditField('observacao')}
             placeholder="Opcional"
             multiline
             numberOfLines={2}
@@ -230,7 +370,7 @@ export default function ParcelasEntradaScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.bg, padding: spacing.md },
-  list: { gap: spacing.sm, paddingBottom: 80 },
+  list: { gap: spacing.sm, paddingBottom: 100 },
   card: {
     backgroundColor: colors.card,
     borderRadius: radius.md,
@@ -243,12 +383,7 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 2 },
   },
   cardPago: { borderLeftColor: colors.success, opacity: 0.85 },
-  cardBody: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    padding: spacing.md,
-    gap: spacing.md,
-  },
+  cardBody: { flexDirection: 'row', alignItems: 'center', padding: spacing.md, gap: spacing.md },
   cardLeft: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   badge: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
   badgePago: { backgroundColor: colors.successLight },
@@ -281,7 +416,18 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 4 },
   },
   fabText: { color: '#fff', fontSize: 28, lineHeight: 32 },
-  empty: { alignItems: 'center', padding: spacing.xl },
+  empty: { alignItems: 'center', padding: spacing.xl, gap: spacing.sm },
+  emptyIcon: { fontSize: 40 },
   emptyText: { fontSize: 16, color: colors.textSecondary, fontWeight: '600' },
-  emptyHint: { fontSize: 13, color: colors.textMuted, marginTop: spacing.xs },
+  emptyHint: { fontSize: 13, color: colors.textMuted, textAlign: 'center' },
+  preview: {
+    backgroundColor: colors.primaryLight,
+    borderRadius: radius.sm,
+    padding: spacing.md,
+    gap: spacing.xs,
+    marginTop: spacing.sm,
+  },
+  previewTitle: { fontSize: 12, fontWeight: '700', color: colors.primary, marginBottom: spacing.xs },
+  previewDate: { fontSize: 13, color: colors.text },
+  previewMore: { fontSize: 12, color: colors.textSecondary, fontStyle: 'italic' },
 });
